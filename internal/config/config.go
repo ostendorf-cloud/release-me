@@ -195,6 +195,11 @@ var changelogSources = []string{
 // never move the version.
 var bumpingTypes = map[string]bool{"feat": true, "fix": true, "perf": true, "revert": true}
 
+// validForges are the values accepted for the "forge" key, besides the
+// empty string, which leaves the forge to be guessed from the origin
+// remote.
+var validForges = map[string]bool{"github": true, "gitlab": true}
+
 // File is one entry of the "files" key: a file release-me bumps the version
 // in, through the named updater. Key is the dotted path, identifier or
 // other locator the updater needs to find the value, empty for an updater
@@ -493,7 +498,15 @@ type Config struct {
 	// version satisfies, see workspace.Options.
 	AlwaysLinkLocal bool
 
+	// TokenEnv is the top-level "token-env" key: the environment variable
+	// holding the forge token.
 	TokenEnv string
+	// Forge is the top-level "forge" key, "github" or "gitlab", "" when it
+	// is left out: the forge is then guessed from the origin remote's host.
+	Forge string
+	// BaseURL is the top-level "base-url" key: the web address of a self
+	// hosted GitLab instance, "" for the forge's public host.
+	BaseURL string
 }
 
 // Component is one entry of the "components" key: a name mapped to a path
@@ -893,6 +906,8 @@ type raw struct {
 	AlwaysLinkLocal *bool     `yaml:"always-link-local"`
 
 	TokenEnv *string `yaml:"token-env"`
+	Forge    *string `yaml:"forge"`
+	BaseURL  *string `yaml:"base-url"`
 }
 
 // rawComponent mirrors Component with pointer fields, the yaml shape of one
@@ -1391,6 +1406,15 @@ func Load(path string) (cfg Config, err error) {
 
 	if r.TokenEnv != nil {
 		cfg.TokenEnv = *r.TokenEnv
+	}
+	if r.Forge != nil {
+		cfg.Forge = *r.Forge
+	}
+	if cfg.Forge != "" && !validForges[cfg.Forge] {
+		return Config{}, fmt.Errorf("config: parse %s: forge %q is neither %q nor %q", path, cfg.Forge, "github", "gitlab")
+	}
+	if r.BaseURL != nil {
+		cfg.BaseURL = *r.BaseURL
 	}
 	return cfg, nil
 }

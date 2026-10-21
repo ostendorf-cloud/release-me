@@ -134,6 +134,8 @@ versioning-strategy: always-bump-patch
 hidden-types: [chore, docs]
 fallback-type: misc
 token-env: RELEASE_TOKEN
+forge: gitlab
+base-url: https://gitlab.example.com
 changelog-path: HISTORY.md
 changelog-source: all
 labels:
@@ -169,6 +171,8 @@ files:
 				HiddenTypes:               []string{"chore", "docs"},
 				FallbackType:              "misc",
 				TokenEnv:                  "RELEASE_TOKEN",
+				Forge:                     "gitlab",
+				BaseURL:                   "https://gitlab.example.com",
 				ChangelogPath:             "HISTORY.md",
 				ChangelogSource:           "all",
 				Labels: config.Labels{
@@ -344,6 +348,7 @@ func TestLoadRejectsInvalidInput(t *testing.T) {
 		{name: "rejects the renamed labels.alpha key", content: "labels:\n  alpha: \"release: a\"\n"},
 		{name: "rejects malformed YAML", content: "initial-version: [0.1.0\n"},
 		{name: "rejects a fallback type that bumps the version", content: "fallback-type: feat\n"},
+		{name: "rejects a forge that is neither github nor gitlab", content: "forge: bitbucket\n"},
 		{name: "rejects an unknown changelog source", content: "changelog-source: rebase\n"},
 		{name: "rejects a release-as that is no version", content: "release-as: next\n"},
 		{name: "rejects a pre-release release-as", content: "release-as: 2.0.0-rc.1\n"},
