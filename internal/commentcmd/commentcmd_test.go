@@ -144,6 +144,15 @@ func TestParse(t *testing.T) {
 			want:        commentcmd.Outcome{Matched: false},
 		},
 		{
+			name:        "a release-notes command keeps the text after a table without an extra blank line",
+			body:        "@release-me release-notes Before.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nAfter.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "Before.\na\nb\n\n1\n2\n\n\nAfter.", Valid: true,
+			},
+		},
+		{
 			name:        "release-notes with no text clears the notes",
 			body:        "@release-me release-notes",
 			association: "OWNER",
