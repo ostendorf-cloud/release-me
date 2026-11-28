@@ -14,10 +14,10 @@ import (
 	"strings"
 
 	"github.com/ostendorf-cloud/release-me/internal/version"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	extast "github.com/yuin/goldmark/v2/extension/ast"
+	"github.com/yuin/goldmark/v2/parser"
 )
 
 // Kind names a recognized comment command word.
@@ -110,7 +110,7 @@ var commandWord = regexp.MustCompile(`(?s)^(\S+)[ \t\r\n]*(.*)$`)
 // closing fence embedded mid-line instead of alone on its own, and a
 // plain indented code block. A conformant parser is the fix for the
 // whole class, not another special case.
-var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+var markdown = parser.New(parser.WithExtensions(extension.NewGFMParser()))
 
 // liveText returns the plain text content of body that CommonMark reads
 // as live, read in document order: the content of a fenced or indented
@@ -126,7 +126,7 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 // content was removed is never mistaken for text that really is.
 func liveText(body string) string {
 	source := []byte(body)
-	doc := markdown.Parser().Parse(text.NewReader(source))
+	doc := markdown.Parse(source)
 
 	var b strings.Builder
 	walkLiveText(doc, source, &b)
@@ -140,7 +140,7 @@ func liveText(body string) string {
 // one line.
 func walkLiveText(n ast.Node, source []byte, b *strings.Builder) {
 	switch n.Kind() {
-	case ast.KindFencedCodeBlock, ast.KindCodeBlock, ast.KindHTMLBlock, ast.KindBlockquote:
+	case ast.KindCodeBlock, ast.KindHTMLBlock, ast.KindBlockquote:
 		// A whole-line, block-level exclusion: CommonMark never lets one
 		// of these share a source line with other inline content, so
 		// dropping it drops entire lines, never merging onto one.
@@ -161,12 +161,27 @@ func walkLiveText(n ast.Node, source []byte, b *strings.Builder) {
 		b.WriteRune('￼')
 		return
 
+	case ast.KindAutoLink:
+		// A link has no Text children in v2, so recursing would drop the
+		// URL from the live text. Keep the link as typed: a release-notes
+		// body that names a URL still carries it, and a URL ahead of a
+		// mention on the same line stops the mention from opening it.
+		a, ok := n.(*ast.AutoLink)
+		if !ok {
+			return
+		}
+		b.Write(a.Text.Bytes(source))
+		return
+
 	case ast.KindText:
 		t, ok := n.(*ast.Text)
 		if !ok {
 			return
 		}
-		b.Write(t.Segment.Value(source))
+		// Bytes, not Value: Value decodes backslash escapes and character
+		// references, but Parse compares and returns the comment's own
+		// source text.
+		b.Write(t.Value.Bytes(source))
 		if t.SoftLineBreak() || t.HardLineBreak() {
 			b.WriteByte('\n')
 		}
@@ -176,7 +191,10 @@ func walkLiveText(n ast.Node, source []byte, b *strings.Builder) {
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		walkLiveText(c, source, b)
 	}
-	if n.Type() == ast.TypeBlock {
+	// Two nodes are blocks in v2 that v1 either did not have or did not
+	// count as one: the document root and the table body wrapper. Neither
+	// ends a line, or the result would gain a blank line v1 never wrote.
+	if _, isBlock := n.(ast.BlockNode); isBlock && n.Kind() != ast.KindDocument && n.Kind() != extast.KindTableBody {
 		b.WriteByte('\n')
 	}
 }
