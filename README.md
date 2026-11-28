@@ -42,7 +42,7 @@ steps:
   - uses: actions/create-github-app-token@v3
     id: app-token
     with:
-      app-id: ${{ vars.APP_ID }}
+      client-id: ${{ vars.APP_CLIENT_ID }}
       private-key: ${{ secrets.APP_PRIVATE_KEY }}
   - uses: ostendorf-cloud/release-me/action@<commit sha>  # <version>
     with:
