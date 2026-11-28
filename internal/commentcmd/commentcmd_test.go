@@ -96,6 +96,54 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name:        "a release-notes command keeps a URL whose host has no dot",
+			body:        "@release-me release-notes Try it on http://localhost:8080/health first.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "Try it on http://localhost:8080/health first.", Valid: true,
+			},
+		},
+		{
+			name:        "a release-notes command keeps a URL with a dotted host",
+			body:        "@release-me release-notes Details in https://example.com/docs/upgrade_guide and the changelog.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "Details in https://example.com/docs/upgrade_guide and the changelog.", Valid: true,
+			},
+		},
+		{
+			name:        "a release-notes command keeps a URL in angle brackets",
+			body:        "@release-me release-notes See <https://example.com/docs> for details.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "See <https://example.com/docs> for details.", Valid: true,
+			},
+		},
+		{
+			name:        "a release-notes command whose text is only a URL keeps it",
+			body:        "@release-me release-notes http://localhost:8080/health",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "http://localhost:8080/health", Valid: true,
+			},
+		},
+		{
+			name:        "a mention directly before a URL names no command",
+			body:        "@release-me https://example.com/docs",
+			association: "OWNER",
+			want:        commentcmd.Outcome{Matched: true, Allowed: true},
+		},
+		{
+			name:        "a mention right after a URL on the same line never opens the line",
+			body:        "https://example.com/docs @release-me release-as 9.9.9",
+			association: "OWNER",
+			want:        commentcmd.Outcome{Matched: false},
+		},
+		{
 			name:        "release-notes with no text clears the notes",
 			body:        "@release-me release-notes",
 			association: "OWNER",

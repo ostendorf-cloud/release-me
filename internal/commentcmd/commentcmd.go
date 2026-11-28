@@ -161,6 +161,18 @@ func walkLiveText(n ast.Node, source []byte, b *strings.Builder) {
 		b.WriteRune('￼')
 		return
 
+	case ast.KindAutoLink:
+		// A link has no Text children in v2, so recursing would drop the
+		// URL from the live text. Keep the link as typed: a release-notes
+		// body that names a URL still carries it, and a URL ahead of a
+		// mention on the same line stops the mention from opening it.
+		a, ok := n.(*ast.AutoLink)
+		if !ok {
+			return
+		}
+		b.Write(a.Text.Bytes(source))
+		return
+
 	case ast.KindText:
 		t, ok := n.(*ast.Text)
 		if !ok {
