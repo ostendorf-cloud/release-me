@@ -87,6 +87,15 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name:        "a release-notes command keeps escapes and entities as typed",
+			body:        "@release-me release-notes Keep \\*this\\* and &amp; that.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "Keep \\*this\\* and &amp; that.", Valid: true,
+			},
+		},
+		{
 			name:        "release-notes with no text clears the notes",
 			body:        "@release-me release-notes",
 			association: "OWNER",
