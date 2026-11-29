@@ -153,6 +153,33 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name:        "a release-notes command trims the hard break spaces of the line before a table",
+			body:        "@release-me release-notes Before.\n\nA line  \n| a | b |\n| - | - |\n| 1 | 2 |\n\nAfter.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "Before.\nA line\na\nb\n\n1\n2\n\n\nAfter.", Valid: true,
+			},
+		},
+		{
+			// CommonMark reads a lone closing tag followed only by whitespace
+			// as an HTML block, and the block runs to the next blank line. The
+			// notes lose those lines, as GitHub's own rendering hides them.
+			name:        "a release-notes command drops a tag line with a trailing tab and the lines after it",
+			body:        "@release-me release-notes Intro\n\n</b>\t\nhidden line\n\nAfter.",
+			association: "OWNER",
+			want: commentcmd.Outcome{
+				Matched: true, Allowed: true, Command: commentcmd.KindReleaseNotes,
+				Notes: "Intro\nAfter.", Valid: true,
+			},
+		},
+		{
+			name:        "a command inside the lines a tag line with a trailing tab opens never executes",
+			body:        "Intro\n\n</b>\t\n@release-me release-as 9.9.9",
+			association: "OWNER",
+			want:        commentcmd.Outcome{Matched: false},
+		},
+		{
 			name:        "release-notes with no text clears the notes",
 			body:        "@release-me release-notes",
 			association: "OWNER",

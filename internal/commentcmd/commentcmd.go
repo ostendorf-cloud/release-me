@@ -9,6 +9,7 @@
 package commentcmd
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
@@ -181,10 +182,19 @@ func walkLiveText(n ast.Node, source []byte, b *strings.Builder) {
 		// Bytes, not Value: Value decodes backslash escapes and character
 		// references, but Parse compares and returns the comment's own
 		// source text.
-		b.Write(t.Value.Bytes(source))
+		v := t.Value.Bytes(source)
 		if t.SoftLineBreak() || t.HardLineBreak() {
+			b.Write(v)
 			b.WriteByte('\n')
+			return
 		}
+		// The last text of a block ends its line. v2 leaves one hard break
+		// space on it where the line ahead of a table header row is cut
+		// off, and v1 never wrote one.
+		if t.NextSibling() == nil {
+			v = bytes.TrimRight(v, " \t")
+		}
+		b.Write(v)
 		return
 	}
 
