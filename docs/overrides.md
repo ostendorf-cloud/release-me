@@ -77,10 +77,10 @@ actually releases. Everywhere else there is one version to force, and naming a c
 `release-notes` takes the rest of the comment, verbatim, as the new content of the
 [notes block](#notes-block), shared by every component of a shared release pull request; a
 fence terminator inside either argument is escaped so it can never plant a second, different
-block. Links stay in the notes as typed: a bare URL, a dotted one or one without a dot in its
-host, and a `<...>` autolink all survive. A code block, a quote and an HTML block never reach
-the notes. A line that holds only a tag, such as `</b>`, opens an HTML block that runs to the
-next blank line, so the lines after it are left out too.
+block. A bare URL, a dotted one or one without a dot in its host, and a `<...>` autolink stay in
+the notes as typed. An inline link `[text](url)` keeps its text and loses its URL. A code block,
+a quote and an HTML block never reach the notes. A line that holds only a tag, such as `</b>`,
+opens an HTML block that runs to the next blank line, so the lines after it are left out too.
 
 The workflow always replies on the pull request stating what it did, or why it refused: the
 commenter is not authorized, the pull request the comment was posted on is not the release
