@@ -635,13 +635,14 @@ func (f *Forge) IssueURL(owner, repo string, number int) string {
 
 // GenerateReleaseNotes implements forge.Forge through the changelog API's
 // read call, which renders notes and stores nothing. The API wants a
-// semantic version, so tag loses a leading "v", and a SHA as the start of
+// semantic version, so tag loses its prefix, "v" or a component's
+// "app-v" alike, and a SHA as the start of
 // the range, so previousTag is resolved to its commit first. target is the
 // end of the range and goes through as given. The notes are GitLab's own
 // changelog format, built from commit trailers, not GitHub's pull request
 // list.
 func (f *Forge) GenerateReleaseNotes(ctx context.Context, owner, repo, tag, previousTag, target string) (string, error) {
-	query := url.Values{"version": {strings.TrimPrefix(tag, "v")}}
+	query := url.Values{"version": {changelogVersion(tag)}}
 	if target != "" {
 		query.Set("to", target)
 	}
@@ -665,6 +666,20 @@ func (f *Forge) GenerateReleaseNotes(ctx context.Context, owner, repo, tag, prev
 		return "", fmt.Errorf("gitlab: generate release notes for %s: %w", tag, err)
 	}
 	return notes.Notes, nil
+}
+
+// tagVersion matches the semantic version a tag ends with, after whatever
+// prefix its component gave it: "1.2.3" in "v1.2.3" and in "app-v1.2.3",
+// "1.2.3-rc.1" in "app-v1.2.3-rc.1".
+var tagVersion = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$`)
+
+// changelogVersion returns the version the changelog API takes for tag. A
+// tag with no trailing semantic version loses only a leading "v".
+func changelogVersion(tag string) string {
+	if v := tagVersion.FindString(tag); v != "" {
+		return v
+	}
+	return strings.TrimPrefix(tag, "v")
 }
 
 // do sends one GitLab API request and decodes a JSON response into out when

@@ -296,6 +296,42 @@ func TestGenerateReleaseNotesWithoutAPreviousTagSendsNoFrom(t *testing.T) {
 	}
 }
 
+func TestGenerateReleaseNotesSendsASemanticVersion(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		tag  string
+		want string
+	}{
+		{name: "a bare version is kept", tag: "1.2.3", want: "1.2.3"},
+		{name: "a leading v is dropped", tag: "v1.2.3", want: "1.2.3"},
+		{name: "a component prefix is dropped", tag: "app-v1.2.3", want: "1.2.3"},
+		{name: "a component prefix with a path separator is dropped", tag: "services/api-v10.20.30", want: "10.20.30"},
+		{name: "a pre-release suffix is kept", tag: "app-v1.2.3-rc.1", want: "1.2.3-rc.1"},
+		{name: "a build suffix is kept", tag: "v1.2.3+build.5", want: "1.2.3+build.5"},
+		{name: "a tag without a version loses only a leading v", tag: "vnext", want: "next"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			var version string
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/repository/changelog", func(w http.ResponseWriter, r *http.Request) {
+				version = r.URL.Query().Get("version")
+				fmt.Fprint(w, `{"notes": "notes"}`)
+			})
+			f, _ := newTestForge(t, mux)
+
+			if _, err := f.GenerateReleaseNotes(context.Background(), "owner", "repo", tc.tag, "", "bbbb2222"); err != nil {
+				t.Fatalf("GenerateReleaseNotes() error = %v", err)
+			}
+			if version != tc.want {
+				t.Fatalf("version for tag %q = %q, want %q", tc.tag, version, tc.want)
+			}
+		})
+	}
+}
+
 func TestGenerateReleaseNotesFailures(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

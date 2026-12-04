@@ -19,7 +19,9 @@
 # access token with the Maintainer role and the api and write_repository
 # scopes. release-me uses it for the API and for pushing the release branch,
 # since the job token cannot push by default. Without write access the push
-# fails.
+# fails. The job hands the token to git through a credential helper that reads
+# the variable, and writes it to no file, least of all one under the project
+# directory, which stays in the runner's build directory after the job.
 #
 # The job runs in the default "deploy" stage, so a pipeline without a "stages"
 # list needs nothing more. The image only needs a shell: GitLab starts the job
@@ -28,10 +30,12 @@
 
 release-me:
   stage: deploy
-  image: alpine:3.22
+  image: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
   variables:
     # A full clone: release-me walks the first parent history from the tags.
     GIT_DEPTH: "0"
+    # Fail instead of prompting when git finds no credential.
+    GIT_TERMINAL_PROMPT: "0"
     RELEASE_ME_VERSION: "0.5.3"  # release-me: version
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
@@ -58,7 +62,14 @@ release-me:
       cd "${CI_PROJECT_DIR}"
 
       # The runner clones with the job token, which cannot push. Push with the
-      # project access token, and make sure every tag is there to walk from.
-      git remote set-url origin "${CI_SERVER_URL%%://*}://oauth2:${GITLAB_TOKEN}@${CI_SERVER_URL#*://}/${CI_PROJECT_PATH}.git"
+      # project access token instead, through a credential helper in the
+      # container's global git config. The helper reads the variable when git
+      # asks for it, so the token is written to no file, and the origin URL
+      # carries no credential: git asks the helper only for a URL without one.
+      # The helper answers for this GitLab instance only.
+      git config --global "credential.${CI_SERVER_URL}.helper" \
+        '!f() { echo "username=oauth2"; echo "password=${GITLAB_TOKEN}"; }; f'
+      git remote set-url origin "${CI_SERVER_URL}/${CI_PROJECT_PATH}.git"
+      # Every tag has to be there to walk from.
       git fetch --quiet --tags --force origin
       /tmp/release-me/release-me run

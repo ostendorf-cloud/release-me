@@ -161,8 +161,9 @@ include:
 - The job runs in the default `deploy` stage, so no `stages` list is needed.
 - Create a project access token with the Maintainer role and the `api` and `write_repository`
   scopes. Store it as a masked and protected CI/CD variable named `GITLAB_TOKEN`. The job
-  token cannot push the release branch by default, so the job points `origin` at the project
-  with this token.
+  token cannot push the release branch by default, so the job gives git this token through a
+  credential helper in the container's global git config. The helper reads the variable when
+  git asks, so the token is written to no file, and `origin` carries no credential.
 - The job sets `GIT_DEPTH` to `0` and fetches every tag, since release-me walks the history
   from the last tag.
 - To run another release than the tag's, set `RELEASE_ME_VERSION` under `release-me:
