@@ -5,14 +5,14 @@ package history
 
 import (
 	"context"
-	"strconv"
 	"strings"
 )
 
 // AllEntries lists every commit reachable since, exclusive, to HEAD, merge
 // commits excluded, each as its own Entry with Subject and Body from its
 // own commit message. A commit introduced by a first parent merge commit,
-// a genuine "Merge pull request #N from ..." on the main line, carries
+// a genuine "Merge pull request #N from ..." on the main line, or a GitLab
+// "Merge branch ... into ..." whose body names its merge request, carries
 // that merge's pull request number; a commit reachable only through the
 // first parent chain itself carries 0. Order matches Walk: newest first,
 // with --topo-order so a commit always sorts after every one of its
@@ -47,7 +47,7 @@ func AllEntries(ctx context.Context, dir, since string) ([]Entry, error) {
 // pattern contributes no mapping: the commits it introduced stay
 // unattributed, pull request number 0.
 func mergeAttribution(ctx context.Context, dir, rng string) (map[string]int, error) {
-	out, err := run(ctx, dir, "log", "--first-parent", "--merges", "--format="+recordSep+"%H"+fieldSep+"%s", rng)
+	out, err := run(ctx, dir, "log", "--first-parent", "--merges", "--format="+recordSep+"%H"+fieldSep+"%s"+fieldSep+"%b", rng)
 	if err != nil {
 		return nil, err
 	}
@@ -57,14 +57,11 @@ func mergeAttribution(ctx context.Context, dir, rng string) (map[string]int, err
 		if chunk == "" {
 			continue
 		}
-		sha, subject, _ := strings.Cut(chunk, fieldSep)
+		sha, rest, _ := strings.Cut(chunk, fieldSep)
+		subject, body, _ := strings.Cut(rest, fieldSep)
 
-		m := mergeSubject.FindStringSubmatch(subject)
-		if m == nil {
-			continue
-		}
-		number, err := strconv.Atoi(m[1])
-		if err != nil {
+		number, ok := mergeNumber(subject, body)
+		if !ok {
 			continue
 		}
 
