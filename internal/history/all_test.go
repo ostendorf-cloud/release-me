@@ -40,6 +40,30 @@ func TestAllEntries(t *testing.T) {
 	}
 }
 
+func TestAllEntriesAttributesCommitsToAGitLabMergeRequest(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	commitEntry(t, dir, "chore: initial commit", "")
+	runGit(t, dir, "checkout", "-q", "-b", "feat-branch")
+	commitEntry(t, dir, "feat: start the command", "")
+	runGit(t, dir, "checkout", "-q", "main")
+	runGit(t, dir, "merge", "--no-ff", "-q", "-m", "Merge branch 'feat-branch' into 'main'\n\nSee merge request group/project!8", "feat-branch")
+
+	got, err := history.AllEntries(context.Background(), dir, "")
+	if err != nil {
+		t.Fatalf("AllEntries() error = %v", err)
+	}
+
+	want := []history.Entry{
+		{PullRequestNumber: 8, Subject: "feat: start the command"},
+		{Subject: "chore: initial commit"},
+	}
+	if !reflect.DeepEqual(stripSHA(got), want) {
+		t.Fatalf("AllEntries() = %+v, want %+v", stripSHA(got), want)
+	}
+}
+
 func TestAllEntriesExcludesTheMergeCommitItself(t *testing.T) {
 	t.Parallel()
 

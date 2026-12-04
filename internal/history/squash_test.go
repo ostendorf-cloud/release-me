@@ -56,6 +56,21 @@ func TestWalkSquash(t *testing.T) {
 				{Subject: "chore: initial commit"},
 			},
 		},
+		{
+			name: "reads the merge request number from a GitLab merge commit",
+			setup: func(t *testing.T, dir string) {
+				commitEntry(t, dir, "chore: initial commit", "")
+				commitEntry(t, dir, "Merge branch 'feat-branch' into 'main'", "See merge request group/project!11")
+			},
+			want: []history.Entry{
+				{
+					PullRequestNumber: 11,
+					Subject:           "Merge branch 'feat-branch' into 'main'",
+					Body:              "See merge request group/project!11",
+				},
+				{Subject: "chore: initial commit"},
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -18,10 +18,12 @@ type Entry struct {
 	// component, through Touches.
 	SHA string
 	// PullRequestNumber is the pull request number the entry belongs to,
-	// 0 when it belongs to none: parsed from a "Merge pull request #N
-	// from ..." merge subject for Walk, from a trailing "(#N)" on the
-	// commit subject for WalkSquash, or inherited from the first parent
-	// merge that introduced the commit for AllEntries. SubCommits never
+	// 0 when it belongs to none: parsed from a GitHub "Merge pull request
+	// #N from ..." merge subject for Walk, or for a GitLab merge request
+	// from the "See merge request group/project!N" line in the body of a
+	// "Merge branch '...' into '...'" merge commit. WalkSquash reads a
+	// trailing "(#N)" on the commit subject. AllEntries inherits it from
+	// the first parent merge that introduced the commit. SubCommits never
 	// sets it: a sub commit is never itself a pull request.
 	PullRequestNumber int
 	// Subject is the commit subject, the merge subject for a Walk merge
@@ -45,7 +47,18 @@ type Entry struct {
 	Squashed bool
 }
 
+// mergeSubject matches GitHub's merge commit subject, naming the pull
+// request number directly.
 var mergeSubject = regexp.MustCompile(`^Merge pull request #(\d+) from `)
+
+// gitlabMergeSubject matches GitLab's merge commit subject, which names
+// neither the source nor the merge request; the number is read from the
+// body instead, through gitlabMergeRequest.
+var gitlabMergeSubject = regexp.MustCompile(`^Merge branch '.+' into '.+'$`)
+
+// gitlabMergeRequest matches the merge request reference GitLab appends to
+// the merge commit body, "See merge request group/project!N".
+var gitlabMergeRequest = regexp.MustCompile(`See merge request \S*!(\d+)`)
 
 const (
 	recordSep = "\x1e"
@@ -89,15 +102,36 @@ func Walk(ctx context.Context, dir, since string) ([]Entry, error) {
 
 	var entries []Entry
 	for _, r := range parseRecords(out) {
-		entry := Entry{SHA: r.SHA, AuthorName: r.Author, Subject: r.Subject, Body: r.Body}
-		if m := mergeSubject.FindStringSubmatch(r.Subject); m != nil {
-			if number, err := strconv.Atoi(m[1]); err == nil {
-				entry.PullRequestNumber = number
-			}
-		}
-		entries = append(entries, entry)
+		number, _ := mergeNumber(r.Subject, r.Body)
+		entries = append(entries, Entry{
+			SHA: r.SHA, AuthorName: r.Author, PullRequestNumber: number, Subject: r.Subject, Body: r.Body,
+		})
 	}
 	return entries, nil
+}
+
+// mergeNumber reads the pull request or merge request number a merge
+// commit carries: from a GitHub "Merge pull request #N from ..." subject,
+// or from the "See merge request group/project!N" line in the body of a
+// GitLab "Merge branch '...' into '...'" merge commit. ok is false for any
+// other commit, and for a GitLab merge subject whose body names no merge
+// request.
+func mergeNumber(subject, body string) (number int, ok bool) {
+	var digits string
+	switch {
+	case mergeSubject.MatchString(subject):
+		digits = mergeSubject.FindStringSubmatch(subject)[1]
+	case gitlabMergeSubject.MatchString(subject):
+		m := gitlabMergeRequest.FindStringSubmatch(body)
+		if m == nil {
+			return 0, false
+		}
+		digits = m[1]
+	default:
+		return 0, false
+	}
+	number, err := strconv.Atoi(digits)
+	return number, err == nil
 }
 
 // rangeArg builds the git log range argument for since, exclusive, to HEAD:

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/release-me/internal/config"
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 	"github.com/ostendorf-cloud/release-me/internal/forge/forgetest"
+	forgegitlab "github.com/ostendorf-cloud/release-me/internal/forge/gitlab"
 	"github.com/ostendorf-cloud/release-me/internal/releasepr"
 )
 
@@ -379,6 +382,63 @@ func TestDoPRWarnsWhenTheReleaseCommitIsUnsigned(t *testing.T) {
 			for _, want := range tc.wantWarn {
 				if !strings.Contains(got, want) {
 					t.Fatalf("logs = %q, want it to contain %q", got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestWarnUnsignedAdvisesPerForge covers the advice an unsigned release
+// commit logs: a GitHub App token means nothing on GitLab, which signs API
+// commits only where web based commit signing is on.
+func TestWarnUnsignedAdvisesPerForge(t *testing.T) {
+	t.Parallel()
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	gitlabServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(gitlabServer.Close)
+
+	cases := []struct {
+		name      string
+		newForge  func() forge.Forge
+		wantWarn  []string
+		wantAbsnt []string
+	}{
+		{
+			name:      "an unsigned commit on GitLab names web based commit signing only",
+			newForge:  func() forge.Forge { return forgegitlab.New(gitlabServer.URL, "a-token") },
+			wantWarn:  []string{"level=WARN", "web based commit signing", "branch=" + mainBranch, "reason=unsigned"},
+			wantAbsnt: []string{"GitHub App", "personal access token"},
+		},
+		{
+			name: "an unsigned commit on GitHub names the GitHub App token",
+			newForge: func() forge.Forge {
+				f := newPRFake("")
+				f.Unsigned = true
+				return f
+			},
+			wantWarn:  []string{"level=WARN", "GitHub App", "personal access token"},
+			wantAbsnt: []string{"web based commit signing"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+
+			warnUnsigned(t.Context(), tc.newForge(), "group", "project", mainBranch, sha, logger)
+
+			got := logs.String()
+			for _, want := range tc.wantWarn {
+				if !strings.Contains(got, want) {
+					t.Fatalf("logs = %q, want it to contain %q", got, want)
+				}
+			}
+			for _, absent := range tc.wantAbsnt {
+				if strings.Contains(got, absent) {
+					t.Fatalf("logs = %q, want it not to contain %q", got, absent)
 				}
 			}
 		})

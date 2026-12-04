@@ -21,7 +21,8 @@ var squashSubject = regexp.MustCompile(`^(.*) \(#(\d+)\)$`)
 // Squashed is set, marking it as the real title a caller must never
 // replace, forge reachable or not; Body is unchanged. A genuine merge
 // commit, title "Merge pull request #N from ...", is still resolved the
-// way Walk resolves it, Squashed false, and remains one entry.
+// way Walk resolves it, GitLab's "Merge branch ... into ..." included,
+// Squashed false, and remains one entry.
 func WalkSquash(ctx context.Context, dir, since string) ([]Entry, error) {
 	out, err := run(ctx, dir, "log", "--first-parent", logFormat, rangeArg(since))
 	if err != nil {
@@ -36,10 +37,8 @@ func WalkSquash(ctx context.Context, dir, since string) ([]Entry, error) {
 }
 
 func squashEntry(r record) Entry {
-	if m := mergeSubject.FindStringSubmatch(r.Subject); m != nil {
-		if number, err := strconv.Atoi(m[1]); err == nil {
-			return Entry{SHA: r.SHA, AuthorName: r.Author, PullRequestNumber: number, Subject: r.Subject, Body: r.Body}
-		}
+	if number, ok := mergeNumber(r.Subject, r.Body); ok {
+		return Entry{SHA: r.SHA, AuthorName: r.Author, PullRequestNumber: number, Subject: r.Subject, Body: r.Body}
 	}
 	if m := squashSubject.FindStringSubmatch(r.Subject); m != nil {
 		if number, err := strconv.Atoi(m[2]); err == nil {

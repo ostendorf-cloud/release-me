@@ -3,8 +3,9 @@
 
 // Package forge defines the interface release-me uses to read and write
 // pull requests, labels, tags and releases on a code hosting platform.
-// internal/forge/github implements it for GitHub; the core packages depend
-// only on this package, never on a concrete implementation.
+// internal/forge/github and internal/forge/gitlab implement it for GitHub
+// and GitLab; the core packages depend only on this package, never on a
+// concrete implementation.
 package forge
 
 import (
@@ -115,7 +116,8 @@ type Forge interface {
 	PullRequest(ctx context.Context, owner, repo string, number int) (PullRequest, error)
 
 	// PullRequests lists pull requests with the given head branch and
-	// state, "open" or "closed".
+	// state, "open" or "closed". "closed" includes the merged ones, as on
+	// GitHub, whatever the forge calls them.
 	PullRequests(ctx context.Context, owner, repo, head, state string) ([]PullRequest, error)
 
 	// CreatePullRequest opens a pull request from head onto base, with the

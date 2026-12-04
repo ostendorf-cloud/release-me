@@ -14,7 +14,7 @@ pull request, versions from Conventional Commits, a release pull request, a tag 
 - Opens and updates one release pull request per component, or one shared by every component,
   with the changelog, bumps the version in the files you list, and on merge creates the tag and
   the release.
-- GitHub first. GitLab follows through the same forge interface.
+- Works against GitHub and GitLab, self hosted included, through the same forge interface.
 
 ## Install
 
@@ -104,7 +104,8 @@ component. `release` tags and releases merged release pull requests still carryi
 label, and resumes publishing a release left a draft under
 `github-release-draft-until-assets-attach`. `run` is `pr` then `release` for every component, the
 CI entry point. `check` validates the
-configuration, the release labels and the token. `comment` applies a release-as or
+configuration, the release labels and the token, and prints which forge it resolved and why.
+`comment` applies a release-as or
 release-notes comment command posted on the release pull request. `migrate release-please`
 translates a release-please setup to `release-me.yaml`, writing nothing itself. `version`
 prints the version of release-me itself and reads neither the configuration nor the repository.
@@ -130,6 +131,45 @@ pre-release counter or a forced version is shared across all of them. A shared r
 request, one pull request for every component instead of one each, is available as an option in
 any mode. See
 [versioning modes](docs/versioning-modes.md) for the full reference.
+
+### Forge
+
+Every command talks to the forge the `forge` config key names. Without that key, a GitLab
+origin remote selects the GitLab forge, by its host naming `gitlab`; anything else selects
+GitHub.
+
+GitHub reads its token from `token-env`, default `GITHUB_TOKEN`. GitLab reads its token from
+`token-env` too, but defaults to `GITLAB_TOKEN` instead when `token-env` is left unset, and
+sends it in the `PRIVATE-TOKEN` header. An explicit `token-env`, even `GITHUB_TOKEN`, is always
+honoured. GitLab's base URL comes from the `base-url` config key, then the `CI_SERVER_URL`
+variable GitLab CI sets, then `https://gitlab.com`. Without `base-url`, release-me refuses to
+run when the origin remote's host differs from that URL's host, so a self hosted project never
+sends its token to gitlab.com. A request that is redirected to another host is refused too.
+
+A `ci/gitlab-ci.yaml` job template in this repository downloads the release binary, checks it
+against the release checksums and runs `release-me run` on the default branch only. It runs on
+an `alpine` image, because GitLab starts a job script through a shell and the release-me
+container image has none.
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/ostendorf-cloud/release-me/vX.Y.Z/ci/gitlab-ci.yaml
+```
+
+- Replace `vX.Y.Z` with a [release tag](https://github.com/ostendorf-cloud/release-me/releases).
+  The template carries the version of its own tag, so the tag pins the binary too.
+- The job runs in the default `deploy` stage, so no `stages` list is needed.
+- Create a project access token with the Maintainer role and the `api` and `write_repository`
+  scopes. Store it as a masked and protected CI/CD variable named `GITLAB_TOKEN`. The job
+  token cannot push the release branch by default, so the job gives git this token through a
+  credential helper in the container's global git config. The helper reads the variable when
+  git asks, so the token is written to no file, and `origin` carries no credential.
+- The job sets `GIT_DEPTH` to `0` and fetches every tag, since release-me walks the history
+  from the last tag.
+- To run another release than the tag's, set `RELEASE_ME_VERSION` under `release-me:
+  variables:` in the project's own `.gitlab-ci.yml`. A project CI/CD variable ranks below it.
+- A release commit made through the API is signed only where web based commit signing is on
+  for the project. `pr` warns when it is not.
 
 ## Configuration
 
@@ -166,7 +206,9 @@ files:
 | `changelog-commit-links` | Links each changelog entry's commit. | `false` | No |
 | `changelog-issue-references` | Links the issues each changelog entry closes. | `false` | No |
 | `fallback-type` | Type assigned to text that does not parse as a conventional commit. | `other` | No |
-| `token-env` | Environment variable holding the GitHub token. | `GITHUB_TOKEN` | No |
+| `token-env` | Environment variable holding the forge token. | `GITHUB_TOKEN`, `GITLAB_TOKEN` for a GitLab forge | No |
+| `forge` | `github` or `gitlab`. See [Forge](#forge). | guessed from the origin remote's host | No |
+| `base-url` | The forge's base URL, GitLab only. | `CI_SERVER_URL`, then `https://gitlab.com` | No |
 | `changelog-path` | Changelog file path. | `CHANGELOG.md` | No |
 | `skip-changelog` | Leaves the changelog file alone; the release pull request still carries the section. | `false` | No |
 | `changelog-source` | Which commits become changelog entries. | `first-parent` | No |

@@ -1,0 +1,75 @@
+# release-me run, on the default branch only.
+#
+# Include this job from the repository's .gitlab-ci.yml, replacing vX.Y.Z with
+# a release tag of release-me:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/ostendorf-cloud/release-me/vX.Y.Z/ci/gitlab-ci.yaml
+#
+# The included file carries the release-me version of its own tag in
+# RELEASE_ME_VERSION, so the tag in the URL pins the binary the job runs too.
+# To run another release, override it in the project's own .gitlab-ci.yml, as a
+# project CI/CD variable ranks below a variable the job file sets:
+#
+#   release-me:
+#     variables:
+#       RELEASE_ME_VERSION: "X.Y.Z"
+#
+# The job needs a GITLAB_TOKEN CI/CD variable, masked and protected: a project
+# access token with the Maintainer role and the api and write_repository
+# scopes. release-me uses it for the API and for pushing the release branch,
+# since the job token cannot push by default. Without write access the push
+# fails. The job hands the token to git through a credential helper that reads
+# the variable, and writes it to no file, least of all one under the project
+# directory, which stays in the runner's build directory after the job.
+#
+# The job runs in the default "deploy" stage, so a pipeline without a "stages"
+# list needs nothing more. The image only needs a shell: GitLab starts the job
+# script through one, which an image with no shell, such as the release-me
+# container image, does not have.
+
+release-me:
+  stage: deploy
+  image: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+  variables:
+    # A full clone: release-me walks the first parent history from the tags.
+    GIT_DEPTH: "0"
+    # Fail instead of prompting when git finds no credential.
+    GIT_TERMINAL_PROMPT: "0"
+    RELEASE_ME_VERSION: "0.5.3"  # release-me: version
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - |
+      set -eu
+      : "${GITLAB_TOKEN:?set a masked GITLAB_TOKEN CI/CD variable, see the include comment}"
+      apk add --no-cache git curl
+
+      case "$(uname -m)" in
+        x86_64) arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
+      esac
+      archive="release-me_linux_${arch}.tar.gz"
+      checksums="release-me_${RELEASE_ME_VERSION}_checksums.txt"
+      base="https://github.com/ostendorf-cloud/release-me/releases/download/v${RELEASE_ME_VERSION}"
+      mkdir -p /tmp/release-me
+      cd /tmp/release-me
+      curl -fsSL -o "${archive}" "${base}/${archive}"
+      curl -fsSL -o "${checksums}" "${base}/${checksums}"
+      grep " ${archive}\$" "${checksums}" | sha256sum -c -
+      tar -xzf "${archive}" release-me
+      cd "${CI_PROJECT_DIR}"
+
+      # The runner clones with the job token, which cannot push. Push with the
+      # project access token instead, through a credential helper in the
+      # container's global git config. The helper reads the variable when git
+      # asks for it, so the token is written to no file, and the origin URL
+      # carries no credential: git asks the helper only for a URL without one.
+      # The helper answers for this GitLab instance only.
+      git config --global "credential.${CI_SERVER_URL}.helper" \
+        '!f() { echo "username=oauth2"; echo "password=${GITLAB_TOKEN}"; }; f'
+      git remote set-url origin "${CI_SERVER_URL}/${CI_PROJECT_PATH}.git"
+      # Every tag has to be there to walk from.
+      git fetch --quiet --tags --force origin
+      /tmp/release-me/release-me run
