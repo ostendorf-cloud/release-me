@@ -158,7 +158,20 @@ func TestGitLabTemplateHelperAnswersGitWithoutWritingTheProject(t *testing.T) {
 	mustRun("", "sh", "-c", helper)
 	mustRun("", "sh", "-c", setURL)
 
-	err := filepath.WalkDir(project, func(path string, d fs.DirEntry, err error) error {
+	// The global config may hold the variable reference, never its value. A
+	// double quoted helper would expand the token while the job runs.
+	global, err := os.ReadFile(filepath.Join(home, ".gitconfig"))
+	if err != nil {
+		t.Fatalf("read the global git config: %v", err)
+	}
+	if strings.Contains(string(global), templateTokenValue) {
+		t.Error("the global git config holds the token value")
+	}
+	if !strings.Contains(string(global), "${GITLAB_TOKEN}") {
+		t.Error("the global git config does not hold the literal ${GITLAB_TOKEN} reference")
+	}
+
+	err = filepath.WalkDir(project, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
