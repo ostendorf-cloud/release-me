@@ -242,7 +242,7 @@ run_failure_case() {
 
   local got_calls
   got_calls="$(cat "${CALL_LOG}")"
-  if printf '%s' "${got_calls}" | grep -qE "worktree add|goreleaser|release upload|release edit"; then
+  if grep -qE "worktree add|goreleaser|release upload|release edit" <<<"${got_calls}"; then
     echo "FAIL ${case_name}: calls = ${got_calls@Q}, want it to stop before building, uploading or publishing"
     failures=$((failures + 1))
     return
@@ -274,7 +274,9 @@ run_partial_failure_case() {
     return
   fi
 
-  if find "${work}" -maxdepth 1 -name 'worktree-*' | grep -q .; then
+  local leftover
+  leftover="$(find "${work}" -maxdepth 1 -name 'worktree-*')"
+  if [ -n "${leftover}" ]; then
     echo "FAIL ${case_name}: a worktree directory is still on disk after the failure"
     failures=$((failures + 1))
     return
