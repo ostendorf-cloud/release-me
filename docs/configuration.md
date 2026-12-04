@@ -1130,8 +1130,52 @@ Setting the key without `node` in [`workspaces`](#workspaces) is a configuration
 
 ### `token-env`
 
-The environment variable holding the GitHub token, default `GITHUB_TOKEN`. It governs every API
-call, the release commit `pr` creates included, so the kind of token decides whether GitHub
-signs that commit: see [signed release commits](commands.md#signed-release-commits). Reading
-and publishing the release branch go through the git credentials the checkout's
-`origin` remote already carries.
+The environment variable holding the forge token, default `GITHUB_TOKEN`, or `GITLAB_TOKEN`
+when the forge is GitLab and the key is left out. It governs every API call, the release
+commit `pr` creates included, so the kind of token decides whether GitHub signs that commit:
+see [signed release commits](commands.md#signed-release-commits). GitLab signs no commit the
+API creates. Reading and publishing the release branch go through the git credentials the
+checkout's `origin` remote already carries.
+
+### `forge`
+
+The forge the repository lives on, `github` or `gitlab`. Any other value is a configuration
+error. Left out, release-me reads the host of the `origin` remote: a host with `gitlab` in its
+name selects GitLab, every other host selects GitHub. Name the forge explicitly for a self
+hosted GitLab whose host does not contain `gitlab`.
+
+```yaml
+forge: gitlab
+```
+
+GitLab differs from GitHub in a few places:
+
+- A release pull request is a merge request. A draft one carries GitLab's `Draft:` title
+  prefix, which release-me strips when it reads the title back.
+- GitLab has no draft releases. [`github-release-draft`](#github-release-draft) and
+  [`github-release-draft-until-assets-attach`](#github-release-draft-until-assets-attach) fail
+  on a GitLab forge, so leave them off.
+- GitLab has no pre-release flag. A pre-release version is a plain release with its version
+  in the tag and the name.
+- [`major-tag`](#major-tag) moves an existing major tag by deleting and creating it again,
+  which is not atomic.
+- The release commit is made on a scratch branch named `release-me-scratch/<branch>`, started
+  from the parent commit `pr` names, and published from there. The scratch branch stays and
+  the next run replaces it. The release branch itself moves only through the lease guarded
+  push.
+- The release commit needs at least one changed file. A release that writes no file fails.
+- The notes `release-me` asks the forge to generate come from GitLab's changelog API, which
+  needs a semantic version tag.
+- A merge commit reads as a merge request when its subject is `Merge branch '...' into '...'`
+  and its body holds `See merge request group/project!N`.
+
+### `base-url`
+
+The web address of a self hosted GitLab instance, such as `https://gitlab.example.com`. It
+is read only when the forge is GitLab and defaults to `https://gitlab.com`. A trailing `/`
+is dropped. The key has no effect on GitHub.
+
+```yaml
+forge: gitlab
+base-url: https://gitlab.example.com
+```

@@ -190,7 +190,7 @@ func TestCreatePullRequestCreatesAndLabelsIt(t *testing.T) {
 	f, _ := newTestForge(t, mux)
 
 	got, err := f.CreatePullRequest(context.Background(), "owner", "repo", "main", "release-me/main",
-		"chore(main): release v0.1.0", "Release v0.1.0", []string{"release: pending"})
+		"chore(main): release v0.1.0", "Release v0.1.0", []string{"release: pending"}, false)
 	if err != nil {
 		t.Fatalf("CreatePullRequest() error = %v", err)
 	}
@@ -207,6 +207,10 @@ func TestUpdatePullRequestEditsWithoutTouchingLabels(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests/12", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			fmt.Fprint(w, `{"iid": 12, "title": "chore(main): release v0.1.0"}`)
+			return
+		}
 		var body map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode body: %v", err)
@@ -407,28 +411,111 @@ func TestCreateRelease(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"tag_name": "v0.1.0"}`)
 	})
-	f, _ := newTestForge(t, mux)
+	f, base := newTestForge(t, mux)
 
-	if err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "v0.1.0", "Release v0.1.0"); err != nil {
+	got, err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "deadbeef", "v0.1.0", "Release v0.1.0", true, false)
+	if err != nil {
 		t.Fatalf("CreateRelease() error = %v", err)
 	}
-	if body["tag_name"] != "v0.1.0" || body["description"] != "Release v0.1.0" {
+	if body["tag_name"] != "v0.1.0" || body["description"] != "Release v0.1.0" || body["ref"] != "deadbeef" {
 		t.Fatalf("body = %v", body)
+	}
+	want := forge.Release{HTMLURL: base + "/owner/repo/-/releases/v0.1.0"}
+	if got != want {
+		t.Fatalf("CreateRelease() = %+v, want %+v", got, want)
+	}
+}
+
+func TestCreateReleaseUsesTheSelfLinkOfTheResponse(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/releases", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"tag_name": "v0.1.0", "_links": {"self": "https://gitlab.example.com/owner/repo/-/releases/v0.1.0"}}`)
+	})
+	f, _ := newTestForge(t, mux)
+
+	got, err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "", "v0.1.0", "notes", false, false)
+	if err != nil {
+		t.Fatalf("CreateRelease() error = %v", err)
+	}
+	if got.HTMLURL != "https://gitlab.example.com/owner/repo/-/releases/v0.1.0" {
+		t.Fatalf("HTMLURL = %q", got.HTMLURL)
+	}
+}
+
+func TestCreateReleaseOmitsTheRefWithoutATarget(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	var body map[string]string
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/releases", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode release body: %v", err)
+		}
+		fmt.Fprint(w, `{}`)
+	})
+	f, _ := newTestForge(t, mux)
+
+	if _, err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "", "v0.1.0", "notes", false, false); err != nil {
+		t.Fatalf("CreateRelease() error = %v", err)
+	}
+	if _, ok := body["ref"]; ok {
+		t.Fatalf("body = %v, want no ref", body)
+	}
+}
+
+func TestCreateReleaseRefusesADraftWithoutARequest(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+	f, _ := newTestForge(t, mux)
+
+	if _, err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "", "v0.1.0", "notes", false, true); err == nil {
+		t.Fatal("CreateRelease() error = nil, want an error for a draft")
 	}
 }
 
 func TestCreateReleaseReturnsErrReleaseExistsOnADuplicateTag(t *testing.T) {
 	t.Parallel()
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "409 conflict", status: http.StatusConflict, body: `{"message": "Release already exists"}`},
+		{name: "400 naming the duplicate", status: http.StatusBadRequest, body: `{"message": "Release already exists for this tag"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/releases", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			})
+			f, _ := newTestForge(t, mux)
+
+			_, err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "", "v0.1.0", "notes", false, false)
+			if !errors.Is(err, forge.ErrReleaseExists) {
+				t.Fatalf("CreateRelease() error = %v, want %v", err, forge.ErrReleaseExists)
+			}
+		})
+	}
+}
+
+func TestCreateReleaseWrapsAnyOtherBadRequest(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v4/projects/owner%2Frepo/releases", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		fmt.Fprint(w, `{"message": "Release already exists for this tag"}`)
+		fmt.Fprint(w, `{"message": "tag_name is invalid"}`)
 	})
 	f, _ := newTestForge(t, mux)
 
-	err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "v0.1.0", "Release v0.1.0")
-	if !errors.Is(err, forge.ErrReleaseExists) {
-		t.Fatalf("CreateRelease() error = %v, want %v", err, forge.ErrReleaseExists)
+	_, err := f.CreateRelease(context.Background(), "owner", "repo", "v0.1.0", "", "v0.1.0", "notes", false, false)
+	if err == nil || errors.Is(err, forge.ErrReleaseExists) {
+		t.Fatalf("CreateRelease() error = %v, want a plain error", err)
 	}
 }
 
