@@ -6,9 +6,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,11 +58,15 @@ func setup(ctx context.Context, stderr io.Writer, verbose bool) (root string, cf
 	}
 	logger.Debug("resolved forge", "forge", name, "reason", reason)
 
-	tokenEnv := forgeTokenEnv(name, cfg.TokenEnv)
+	tokenEnv := forgeTokenEnv(name, cfg.TokenEnv, cfg.TokenEnvSet)
 	token := os.Getenv(tokenEnv)
 	logger.Debug("read token", "env", tokenEnv, "set", token != "")
 
-	built, err := buildForge(name, cfg.BaseURL, token)
+	baseURL, err := resolveBaseURL(ctx, root, name, cfg.BaseURL, os.Getenv)
+	if err != nil {
+		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: forge: %w", err)
+	}
+	built, err := buildForge(name, baseURL, token)
 	if err != nil {
 		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: forge: %w", err)
 	}
@@ -86,14 +92,71 @@ func resolveForgeName(ctx context.Context, dir, configured string) (name, reason
 }
 
 // forgeTokenEnv applies the per-forge default token environment variable
-// when release-me.yaml leaves token-env at config.DefaultTokenEnv, the
-// GitHub oriented default: a gitlab forge then reads
-// forgegitlab.DefaultTokenEnv instead.
-func forgeTokenEnv(forgeName, configured string) string {
-	if forgeName == "gitlab" && configured == config.DefaultTokenEnv {
+// when release-me.yaml leaves token-env out, the GitHub oriented default
+// config.DefaultTokenEnv: a gitlab forge then reads
+// forgegitlab.DefaultTokenEnv instead. A token-env the file names, even one
+// equal to config.DefaultTokenEnv, is explicit and always honoured.
+func forgeTokenEnv(forgeName, configured string, explicit bool) string {
+	if forgeName == "gitlab" && !explicit && configured == config.DefaultTokenEnv {
 		return forgegitlab.DefaultTokenEnv
 	}
 	return configured
+}
+
+// ciServerURLEnv is the variable GitLab CI sets to the instance's base URL.
+const ciServerURLEnv = "CI_SERVER_URL"
+
+// resolveBaseURL picks the GitLab base URL: the base-url key, then the
+// CI_SERVER_URL variable, then "" for the forge's own default,
+// https://gitlab.com. Other forges have no base URL here.
+//
+// A base URL that did not come from release-me.yaml is checked against the
+// origin remote's host before any request goes out, so the token of a self
+// hosted repository never reaches gitlab.com by default: a differing host is
+// an error naming the variable and the two hosts, never a URL, which could
+// carry a credential. A key the file names is trusted as written, since an
+// SSH remote can use another host name than the web address. A remote that
+// cannot be read skips the check: nothing can be pushed or compared then.
+func resolveBaseURL(ctx context.Context, dir, forgeName, configured string, getenv func(string) string) (string, error) {
+	if forgeName != "gitlab" || configured != "" {
+		return configured, nil
+	}
+	source, base := ciServerURLEnv, getenv(ciServerURLEnv)
+	if base == "" {
+		source, base = "the default base URL", forgegitlab.DefaultBaseURL
+	}
+	baseHost, ok := urlHostname(base)
+	if !ok {
+		return "", fmt.Errorf("base URL from %s has no host", source)
+	}
+	remote, err := originRemoteHost(ctx, dir)
+	if err != nil {
+		return base, nil
+	}
+	if remoteHost := hostname(remote); !strings.EqualFold(remoteHost, baseHost) {
+		return "", fmt.Errorf("origin remote host %q differs from the host %q of %s: "+
+			"set base-url in release-me.yaml or the %s variable to the GitLab instance, "+
+			"so the token is not sent to the wrong host", remoteHost, baseHost, source, ciServerURLEnv)
+	}
+	return base, nil
+}
+
+// urlHostname returns the host name of rawURL without its port, and false
+// when it has none. It reports no parse error, which would quote rawURL.
+func urlHostname(rawURL string) (string, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" {
+		return "", false
+	}
+	return u.Hostname(), true
+}
+
+// hostname strips the port from a host as originRemoteHost reads it.
+func hostname(host string) string {
+	if u, err := url.Parse("//" + host); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return host
 }
 
 // buildForge constructs the named forge's client.
@@ -121,13 +184,14 @@ func originRemoteHost(ctx context.Context, dir string) (string, error) {
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("origin remote: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	url := strings.TrimSpace(stdout.String())
+	remote := strings.TrimSpace(stdout.String())
 
-	if m := sshRemoteHost.FindStringSubmatch(url); m != nil {
+	if m := sshRemoteHost.FindStringSubmatch(remote); m != nil {
 		return m[1], nil
 	}
-	if m := urlRemoteHost.FindStringSubmatch(url); m != nil {
+	if m := urlRemoteHost.FindStringSubmatch(remote); m != nil {
 		return m[1], nil
 	}
-	return "", fmt.Errorf("origin remote %q is neither an SSH nor an HTTPS URL", url)
+	// The URL is never quoted: in GitLab CI it carries the job token.
+	return "", errors.New("origin remote is neither an SSH nor an HTTPS URL")
 }

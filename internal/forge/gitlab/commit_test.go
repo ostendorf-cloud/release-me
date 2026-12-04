@@ -23,11 +23,11 @@ type commitCall struct {
 	StartSHA      string `json:"start_sha"`
 	CommitMessage string `json:"commit_message"`
 	Actions       []struct {
-		Action          string `json:"action"`
-		FilePath        string `json:"file_path"`
-		Content         string `json:"content"`
-		Encoding        string `json:"encoding"`
-		ExecuteFilemode bool   `json:"execute_filemode"`
+		Action          string  `json:"action"`
+		FilePath        string  `json:"file_path"`
+		Content         *string `json:"content"`
+		Encoding        string  `json:"encoding"`
+		ExecuteFilemode bool    `json:"execute_filemode"`
 	} `json:"actions"`
 }
 
@@ -115,15 +115,20 @@ func TestCommitBranchBuildsTheCommitOnAScratchBranch(t *testing.T) {
 	if got.Branch != "release-me-scratch/release-me/main" || got.StartSHA != "deadbeef" || got.CommitMessage != "chore(main): release v0.2.0" {
 		t.Fatalf("commit = %+v", got)
 	}
-	if len(got.Actions) != 2 {
-		t.Fatalf("actions = %+v, want 2", got.Actions)
+	if len(got.Actions) != 3 {
+		t.Fatalf("actions = %+v, want update, create and chmod", got.Actions)
 	}
 	if a := got.Actions[0]; a.Action != "update" || a.FilePath != "CHANGELOG.md" || a.Encoding != "base64" || a.ExecuteFilemode ||
-		a.Content != base64.StdEncoding.EncodeToString([]byte("# Changelog\n")) {
+		a.Content == nil || *a.Content != base64.StdEncoding.EncodeToString([]byte("# Changelog\n")) {
 		t.Fatalf("action 0 = %+v", a)
 	}
-	if a := got.Actions[1]; a.Action != "create" || a.FilePath != "scripts/new.sh" || !a.ExecuteFilemode {
-		t.Fatalf("action 1 = %+v", a)
+	// GitLab reads execute_filemode only for a chmod action, so the create
+	// itself must not carry it and a chmod must follow.
+	if a := got.Actions[1]; a.Action != "create" || a.FilePath != "scripts/new.sh" || a.ExecuteFilemode {
+		t.Fatalf("action 1 = %+v, want a create without execute_filemode", a)
+	}
+	if a := got.Actions[2]; a.Action != "chmod" || a.FilePath != "scripts/new.sh" || !a.ExecuteFilemode || a.Content != nil {
+		t.Fatalf("action 2 = %+v, want a chmod with execute_filemode and no content", a)
 	}
 }
 

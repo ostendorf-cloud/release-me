@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -47,8 +48,24 @@ func New(baseURL, token string) *Forge {
 	return &Forge{
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		token:   token,
-		client:  http.DefaultClient,
+		client:  &http.Client{CheckRedirect: refuseHostChange},
 	}
+}
+
+// refuseHostChange is the client's redirect policy. Go keeps a custom header
+// such as PRIVATE-TOKEN when a redirect leaves for another host, and drops
+// only Authorization, so the token would reach whichever host a redirect
+// names. A redirect that changes the host, or downgrades https to http, is
+// refused instead. The error names the two hosts, never a header.
+func refuseHostChange(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if req.URL.Host != first.Host || (first.Scheme == "https" && req.URL.Scheme != "https") {
+		return fmt.Errorf("redirect from %s to %s refused, the token is never sent to another host", first.Host, req.URL.Host)
+	}
+	return nil
 }
 
 // mergeRequest is the subset of the GitLab merge request JSON release-me
@@ -62,8 +79,10 @@ type mergeRequest struct {
 	State          string   `json:"state"`
 	SHA            string   `json:"sha"`
 	MergeCommitSHA string   `json:"merge_commit_sha"`
-	Draft          bool     `json:"draft"`
-	Author         struct {
+	// SquashCommitSHA is the squash commit, empty until merged.
+	SquashCommitSHA string `json:"squash_commit_sha"`
+	Draft           bool   `json:"draft"`
+	Author          struct {
 		Username string `json:"username"`
 	} `json:"author"`
 }
@@ -141,38 +160,47 @@ func (f *Forge) PullRequest(ctx context.Context, owner, repo string, number int)
 
 // PullRequests implements forge.Forge.
 func (f *Forge) PullRequests(ctx context.Context, owner, repo, head, state string) ([]forge.PullRequest, error) {
-	query := url.Values{
-		"source_branch": {head},
-		"state":         {toGitLabState(state)},
-		"per_page":      {"100"},
-	}
-
 	var out []forge.PullRequest
-	page := "1"
-	for page != "" {
-		query.Set("page", page)
-		path := fmt.Sprintf("/projects/%s/merge_requests?%s", projectPath(owner, repo), query.Encode())
+	for _, glState := range toGitLabStates(state) {
+		query := url.Values{
+			"source_branch": {head},
+			"state":         {glState},
+			"per_page":      {"100"},
+		}
 
-		var mrs []mergeRequest
-		resp, err := f.do(ctx, http.MethodGet, path, nil, &mrs)
-		if err != nil {
-			return nil, fmt.Errorf("gitlab: list merge requests for %s: %w", head, err)
+		page := "1"
+		for page != "" {
+			query.Set("page", page)
+			path := fmt.Sprintf("/projects/%s/merge_requests?%s", projectPath(owner, repo), query.Encode())
+
+			var mrs []mergeRequest
+			resp, err := f.do(ctx, http.MethodGet, path, nil, &mrs)
+			if err != nil {
+				return nil, fmt.Errorf("gitlab: list %s merge requests for %s: %w", glState, head, err)
+			}
+			for _, mr := range mrs {
+				out = append(out, toPullRequest(mr))
+			}
+			page = resp.Header.Get("X-Next-Page")
 		}
-		for _, mr := range mrs {
-			out = append(out, toPullRequest(mr))
-		}
-		page = resp.Header.Get("X-Next-Page")
 	}
 	return out, nil
 }
 
-// toGitLabState maps forge.Forge's "open"/"closed" states to the values the
-// GitLab API expects.
-func toGitLabState(state string) string {
-	if state == "open" {
-		return "opened"
+// toGitLabStates maps forge.Forge's "open"/"closed" states to the GitLab
+// merge request states to list. GitLab keeps "closed" and "merged" apart and
+// its state filter takes one value, while forge.Forge, like GitHub, calls a
+// merged pull request closed too: the release lookups ask for "closed" and
+// keep the merged entries. "closed" therefore lists both GitLab states.
+func toGitLabStates(state string) []string {
+	switch state {
+	case "open":
+		return []string{"opened"}
+	case "closed":
+		return []string{"closed", "merged"}
+	default:
+		return []string{state}
 	}
-	return state
 }
 
 // CreatePullRequest implements forge.Forge. A draft is opened with the
@@ -444,7 +472,18 @@ func (f *Forge) MergeCommit(ctx context.Context, owner, repo string, number int)
 	if _, err := f.do(ctx, http.MethodGet, path, nil, &mr); err != nil {
 		return "", fmt.Errorf("gitlab: get merge request !%d: %w", number, err)
 	}
-	return mr.MergeCommitSHA, nil
+	// GitLab documents merge_commit_sha as null until the merge request is
+	// merged, and squash_commit_sha as the squash commit. A merge method
+	// that makes no merge commit may leave the first empty (unverified
+	// against a real instance), so the squash commit stands in for it.
+	sha := mr.MergeCommitSHA
+	if sha == "" {
+		sha = mr.SquashCommitSHA
+	}
+	if sha == "" {
+		return "", fmt.Errorf("gitlab: merge request !%d: no merge commit SHA, state %q: it is not merged or its merge method left none", number, mr.State)
+	}
+	return sha, nil
 }
 
 // CreateComment implements forge.Forge as a note on the merge request.
@@ -462,11 +501,15 @@ const scratchPrefix = "release-me-scratch/"
 
 // commitAction is one entry of the commits API's actions array.
 type commitAction struct {
-	Action          string `json:"action"`
-	FilePath        string `json:"file_path"`
-	Content         string `json:"content"`
-	Encoding        string `json:"encoding"`
-	ExecuteFilemode bool   `json:"execute_filemode"`
+	Action   string `json:"action"`
+	FilePath string `json:"file_path"`
+	// Content is a pointer so an empty file's empty content is still sent,
+	// while a chmod action sends none.
+	Content  *string `json:"content,omitempty"`
+	Encoding string  `json:"encoding,omitempty"`
+	// ExecuteFilemode sets the execute flag. GitLab reads it for a chmod
+	// action only.
+	ExecuteFilemode bool `json:"execute_filemode,omitempty"`
 }
 
 // commitRequest is the body of the commits API's create call.
@@ -493,7 +536,9 @@ type commitRequest struct {
 //
 // GitLab refuses a commit with no action, so a BranchCommit without files
 // is an error here, where GitHub makes a commit on the parent's tree.
-// GitLab signs nothing the API creates, which CommitSignature reports.
+// GitLab counts a commit the REST API creates as a web based commit: it
+// signs it only where web based commit signing is on for the project or its
+// group, which CommitSignature reports.
 func (f *Forge) CommitBranch(ctx context.Context, owner, repo string, c forge.BranchCommit) (string, error) {
 	if len(c.Files) == 0 {
 		return "", fmt.Errorf("gitlab: branch %s: GitLab cannot create a commit without a file change", c.Branch)
@@ -509,13 +554,14 @@ func (f *Forge) CommitBranch(ctx context.Context, owner, repo string, c forge.Br
 		if exists {
 			action = "update"
 		}
-		actions = append(actions, commitAction{
-			Action:          action,
-			FilePath:        file.Path,
-			Content:         base64.StdEncoding.EncodeToString(file.Content),
-			Encoding:        "base64",
-			ExecuteFilemode: file.Executable,
-		})
+		content := base64.StdEncoding.EncodeToString(file.Content)
+		actions = append(actions, commitAction{Action: action, FilePath: file.Path, Content: &content, Encoding: "base64"})
+		if file.Executable {
+			// GitLab reads execute_filemode only for a chmod action, so
+			// the flag is a second action on the same file, as its
+			// documentation's update and chmod example does.
+			actions = append(actions, commitAction{Action: "chmod", FilePath: file.Path, ExecuteFilemode: true})
+		}
 	}
 
 	scratch := scratchPrefix + c.Branch

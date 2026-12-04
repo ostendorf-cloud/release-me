@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/release-me/internal/changelog"
 	"github.com/ostendorf-cloud/release-me/internal/config"
 	"github.com/ostendorf-cloud/release-me/internal/forge"
+	forgegitlab "github.com/ostendorf-cloud/release-me/internal/forge/gitlab"
 	"github.com/ostendorf-cloud/release-me/internal/history"
 	tagrelease "github.com/ostendorf-cloud/release-me/internal/release"
 	"github.com/ostendorf-cloud/release-me/internal/releasepr"
@@ -1365,9 +1366,10 @@ func rejectedStatus(porcelain string) string {
 // signs a commit created through its API only for a GitHub App
 // installation token, so a personal access token or an OAuth token
 // yields an unsigned one, and a ruleset requiring signed commits then
-// blocks the release pull request from merging. A signature that cannot
-// be read is a warning too, never an error, since the commit itself
-// landed.
+// blocks the release pull request from merging. GitLab gets its own
+// advice, web based commit signing, since an App token means nothing
+// there. A signature that cannot be read is a warning too, never an
+// error, since the commit itself landed.
 func warnUnsigned(ctx context.Context, f forge.Forge, owner, repoName, branch, sha string, logger *slog.Logger) {
 	sig, err := f.CommitSignature(ctx, owner, repoName, sha)
 	if err != nil {
@@ -1377,6 +1379,13 @@ func warnUnsigned(ctx context.Context, f forge.Forge, owner, repoName, branch, s
 	}
 	if sig.Verified {
 		logger.Debug("release commit is signed", "branch", branch, "commit", sha)
+		return
+	}
+	if _, onGitLab := f.(*forgegitlab.Forge); onGitLab {
+		logger.Warn("the release commit is unsigned: GitLab signs a commit the API creates only where web "+
+			"based commit signing is on for the project or its group, and a rule requiring signed commits "+
+			"blocks the release merge request from merging",
+			"branch", branch, "commit", sha, "reason", sig.Reason)
 		return
 	}
 	logger.Warn("the release commit is unsigned: the forge signs a commit it creates only for a GitHub App "+

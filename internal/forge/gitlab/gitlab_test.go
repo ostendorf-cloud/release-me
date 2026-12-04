@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
@@ -519,24 +521,161 @@ func TestCreateReleaseWrapsAnyOtherBadRequest(t *testing.T) {
 	}
 }
 
-func TestMergeCommitReturnsTheMergeCommitSHA(t *testing.T) {
+func TestMergeCommit(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		body    string
+		want    string
+		wantErr string
+	}{
+		{
+			name: "returns the merge commit SHA",
+			body: `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef", "squash_commit_sha": "c0ffee"}`,
+			want: "deadbeef",
+		},
+		{
+			name: "falls back to the squash commit SHA when GitLab made no merge commit",
+			body: `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": "c0ffee"}`,
+			want: "c0ffee",
+		},
+		{
+			name:    "fails naming the merge request when both SHAs are null",
+			body:    `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": null}`,
+			wantErr: "merge request !12",
+		},
+		{
+			name:    "fails for a merge request that is not merged yet",
+			body:    `{"iid": 12, "state": "opened", "merge_commit_sha": null}`,
+			wantErr: "merge request !12",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests/12", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, tc.body)
+			})
+			f, _ := newTestForge(t, mux)
+
+			got, err := f.MergeCommit(context.Background(), "owner", "repo", 12)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("MergeCommit() = %q, %v, want an error naming %q", got, err, tc.wantErr)
+				}
+				if got != "" {
+					t.Fatalf("MergeCommit() = %q, want no SHA with the error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("MergeCommit() error = %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("MergeCommit() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPullRequestsStateMapping(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		state      string
+		wantStates []string
+	}{
+		{name: "open lists the opened merge requests", state: "open", wantStates: []string{"opened"}},
+		{name: "closed lists closed and merged, as GitHub's closed does", state: "closed", wantStates: []string{"closed", "merged"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			var mu sync.Mutex
+			var asked []string
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+				state := r.URL.Query().Get("state")
+				mu.Lock()
+				asked = append(asked, state)
+				mu.Unlock()
+				switch state {
+				case "merged":
+					fmt.Fprint(w, `[{"iid": 7, "title": "chore: release v1.0.0", "state": "merged", "labels": ["release: pending"]}]`)
+				case "closed":
+					fmt.Fprint(w, `[{"iid": 5, "title": "chore: release v0.9.0", "state": "closed"}]`)
+				default:
+					fmt.Fprint(w, `[{"iid": 9, "title": "chore: release v1.1.0", "state": "opened"}]`)
+				}
+			})
+			f, _ := newTestForge(t, mux)
+
+			got, err := f.PullRequests(context.Background(), "owner", "repo", "release-me/main", tc.state)
+			if err != nil {
+				t.Fatalf("PullRequests() error = %v", err)
+			}
+			if !reflect.DeepEqual(asked, tc.wantStates) {
+				t.Fatalf("states asked = %v, want %v", asked, tc.wantStates)
+			}
+			if tc.state != "closed" {
+				return
+			}
+			if len(got) != 2 {
+				t.Fatalf("PullRequests() = %+v, want the closed and the merged one", got)
+			}
+			var merged []int
+			for _, pr := range got {
+				if pr.Merged {
+					merged = append(merged, pr.Number)
+				}
+			}
+			if !reflect.DeepEqual(merged, []int{7}) {
+				t.Fatalf("merged pull requests = %v, want [7]", merged)
+			}
+		})
+	}
+}
+
+func TestPullRequestsClosedFailsWhenOneStateFails(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests/12", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef"}`)
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("state") == "merged" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `[]`)
 	})
 	f, _ := newTestForge(t, mux)
 
-	got, err := f.MergeCommit(context.Background(), "owner", "repo", 12)
-	if err != nil {
-		t.Fatalf("MergeCommit() error = %v", err)
-	}
-	if got != "deadbeef" {
-		t.Fatalf("MergeCommit() = %q, want %q", got, "deadbeef")
+	if _, err := f.PullRequests(context.Background(), "owner", "repo", "release-me/main", "closed"); err == nil {
+		t.Fatal("PullRequests() error = nil, want an error when the merged lookup fails")
 	}
 }
 
 func TestNewDefaultsTheBaseURL(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		baseURL string
+		want    string
+	}{
+		{name: "an empty base URL is gitlab.com", baseURL: "", want: "https://gitlab.com/owner/repo/-/commit/abc123"},
+		{name: "a named base URL is kept without its trailing slash", baseURL: "https://gitlab.example.com/", want: "https://gitlab.example.com/owner/repo/-/commit/abc123"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := forgegitlab.New(tc.baseURL, "a-token")
+			if got := f.CommitURL("owner", "repo", "abc123"); got != tc.want {
+				t.Fatalf("CommitURL() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNewSendsTheTokenToTheBaseURL(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v4/projects/owner%2Frepo", func(w http.ResponseWriter, r *http.Request) {
@@ -551,6 +690,64 @@ func TestNewDefaultsTheBaseURL(t *testing.T) {
 	f := forgegitlab.New(srv.URL, "a-token")
 	if _, err := f.DefaultBranch(context.Background(), "owner", "repo"); err != nil {
 		t.Fatalf("DefaultBranch() error = %v", err)
+	}
+}
+
+// TestRedirectToAnotherHostNeverCarriesTheToken covers Go keeping a custom
+// header such as PRIVATE-TOKEN on a redirect to another host: the second
+// server must never see the request at all.
+func TestRedirectToAnotherHostNeverCarriesTheToken(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var seen []http.Header
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Clone())
+		mu.Unlock()
+		fmt.Fprint(w, `{"default_branch": "stolen"}`)
+	}))
+	t.Cleanup(other.Close)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/api/v4/projects/owner%2Frepo", http.StatusTemporaryRedirect)
+	})
+	f, _ := newTestForge(t, mux)
+
+	got, err := f.DefaultBranch(context.Background(), "owner", "repo")
+	if err == nil {
+		t.Fatalf("DefaultBranch() = %q, want an error for a redirect to another host", got)
+	}
+	if strings.Contains(err.Error(), "a-token") {
+		t.Fatalf("DefaultBranch() error carries the token: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 0 {
+		t.Fatalf("the redirect target received %d request(s) with headers %v, want none", len(seen), seen)
+	}
+}
+
+func TestRedirectOnTheSameHostIsFollowed(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/api/v4/projects/moved", http.StatusTemporaryRedirect)
+	})
+	mux.HandleFunc("/api/v4/projects/moved", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("PRIVATE-TOKEN"); got != "a-token" {
+			t.Errorf("PRIVATE-TOKEN header = %q, want %q", got, "a-token")
+		}
+		fmt.Fprint(w, `{"default_branch": "main"}`)
+	})
+	f, _ := newTestForge(t, mux)
+
+	got, err := f.DefaultBranch(context.Background(), "owner", "repo")
+	if err != nil {
+		t.Fatalf("DefaultBranch() error = %v", err)
+	}
+	if got != "main" {
+		t.Fatalf("DefaultBranch() = %q, want %q", got, "main")
 	}
 }
 

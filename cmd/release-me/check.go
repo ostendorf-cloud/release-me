@@ -59,7 +59,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "forge: %s, resolved from %s\n", forgeName, forgeReason)
-		tokenEnv = forgeTokenEnv(forgeName, cfg.TokenEnv)
+		tokenEnv = forgeTokenEnv(forgeName, cfg.TokenEnv, cfg.TokenEnvSet)
 	}
 
 	token := os.Getenv(tokenEnv)
@@ -67,7 +67,12 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 
 	var f forge.Forge
 	if cfgErr == nil {
-		built, forgeErr := buildForge(forgeName, cfg.BaseURL, token)
+		baseURL, forgeErr := resolveBaseURL(ctx, dir, forgeName, cfg.BaseURL, os.Getenv)
+		if forgeErr != nil {
+			fmt.Fprintf(stderr, "release-me: forge: %v\n", forgeErr)
+			return 1
+		}
+		built, forgeErr := buildForge(forgeName, baseURL, token)
 		if forgeErr != nil {
 			fmt.Fprintf(stderr, "release-me: forge: %v\n", forgeErr)
 			return 1

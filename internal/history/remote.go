@@ -5,7 +5,7 @@ package history
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"regexp"
 	"strings"
 )
@@ -32,5 +32,6 @@ func Remote(ctx context.Context, dir string) (owner, name string, err error) {
 	if m := urlRemote.FindStringSubmatch(url); m != nil {
 		return m[1], m[2], nil
 	}
-	return "", "", fmt.Errorf("history: origin remote %q is neither an SSH nor an HTTPS GitHub URL", url)
+	// The URL is never quoted: in CI it can carry a credential.
+	return "", "", errors.New("history: origin remote is neither an SSH nor an HTTPS URL")
 }

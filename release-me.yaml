@@ -4,4 +4,5 @@ hidden-types: [chore, docs, ci, style, refactor, test, build]
 major-tag: true
 files:
   - path: VERSION
+  - path: ci/gitlab-ci.yaml
 github-release-draft-until-assets-attach: true

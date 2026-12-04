@@ -1133,9 +1133,13 @@ Setting the key without `node` in [`workspaces`](#workspaces) is a configuration
 The environment variable holding the forge token, default `GITHUB_TOKEN`, or `GITLAB_TOKEN`
 when the forge is GitLab and the key is left out. It governs every API call, the release
 commit `pr` creates included, so the kind of token decides whether GitHub signs that commit:
-see [signed release commits](commands.md#signed-release-commits). GitLab signs no commit the
-API creates. Reading and publishing the release branch go through the git credentials the
-checkout's `origin` remote already carries.
+see [signed release commits](commands.md#signed-release-commits). GitLab counts a commit the
+REST API creates as a web based commit and signs it only where web based commit signing is on
+for the project or its group. Reading and publishing the release branch go through the git
+credentials the checkout's `origin` remote already carries.
+
+A `token-env` the file names is always honoured, on GitLab too, `GITHUB_TOKEN` included. Only a
+file that leaves the key out gets the forge's own default.
 
 ### `forge`
 
@@ -1172,8 +1176,16 @@ GitLab differs from GitHub in a few places:
 ### `base-url`
 
 The web address of a self hosted GitLab instance, such as `https://gitlab.example.com`. It
-is read only when the forge is GitLab and defaults to `https://gitlab.com`. A trailing `/`
-is dropped. The key has no effect on GitHub.
+is read only when the forge is GitLab. Left out, release-me reads the `CI_SERVER_URL` variable
+GitLab CI sets, then falls back to `https://gitlab.com`. A trailing `/` is dropped. The key has
+no effect on GitHub.
+
+The token goes only to the base URL's host. When the key is left out and the base URL comes
+from `CI_SERVER_URL` or the `https://gitlab.com` fallback, release-me compares that host with
+the `origin` remote's host and stops with an error when they differ, so a self hosted
+repository never sends its token to gitlab.com by accident. Name the key, or set
+`CI_SERVER_URL`, to fix it. A key the file names is trusted as written, since an SSH remote can
+use another host name than the web address. A redirect to another host is refused too.
 
 ```yaml
 forge: gitlab

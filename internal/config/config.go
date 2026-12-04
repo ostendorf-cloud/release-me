@@ -501,6 +501,10 @@ type Config struct {
 	// TokenEnv is the top-level "token-env" key: the environment variable
 	// holding the forge token.
 	TokenEnv string
+	// TokenEnvSet is true when release-me.yaml names token-env itself, so a
+	// forge's own default variable never replaces an explicit choice, even
+	// one equal to DefaultTokenEnv.
+	TokenEnvSet bool
 	// Forge is the top-level "forge" key, "github" or "gitlab", "" when it
 	// is left out: the forge is then guessed from the origin remote's host.
 	Forge string
@@ -1406,6 +1410,7 @@ func Load(path string) (cfg Config, err error) {
 
 	if r.TokenEnv != nil {
 		cfg.TokenEnv = *r.TokenEnv
+		cfg.TokenEnvSet = true
 	}
 	if r.Forge != nil {
 		cfg.Forge = *r.Forge

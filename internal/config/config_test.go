@@ -86,6 +86,31 @@ func TestLoadReadsACustomCommentMention(t *testing.T) {
 	}
 }
 
+func TestLoadMarksAnExplicitTokenEnv(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		content string
+		wantSet bool
+	}{
+		{name: "left out is not explicit", content: "initial-version: 0.1.0\n", wantSet: false},
+		{name: "a custom variable is explicit", content: "token-env: RELEASE_TOKEN\n", wantSet: true},
+		{name: "the GitHub default named in the file is explicit", content: "token-env: GITHUB_TOKEN\n", wantSet: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := config.Load(writeFile(t, tc.content))
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if got.TokenEnvSet != tc.wantSet {
+				t.Fatalf("TokenEnvSet = %v, want %v", got.TokenEnvSet, tc.wantSet)
+			}
+		})
+	}
+}
+
 func TestLoadReadsConfiguredKeys(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -171,6 +196,7 @@ files:
 				HiddenTypes:               []string{"chore", "docs"},
 				FallbackType:              "misc",
 				TokenEnv:                  "RELEASE_TOKEN",
+				TokenEnvSet:               true,
 				Forge:                     "gitlab",
 				BaseURL:                   "https://gitlab.example.com",
 				ChangelogPath:             "HISTORY.md",

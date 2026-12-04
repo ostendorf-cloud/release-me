@@ -140,13 +140,35 @@ GitHub.
 
 GitHub reads its token from `token-env`, default `GITHUB_TOKEN`. GitLab reads its token from
 `token-env` too, but defaults to `GITLAB_TOKEN` instead when `token-env` is left unset, and
-sends it in the `PRIVATE-TOKEN` header. GitLab's base URL comes from the `base-url` config key,
-then the `CI_SERVER_URL` variable GitLab CI sets, then `https://gitlab.com`, for self hosted
-instances.
+sends it in the `PRIVATE-TOKEN` header. An explicit `token-env`, even `GITHUB_TOKEN`, is always
+honoured. GitLab's base URL comes from the `base-url` config key, then the `CI_SERVER_URL`
+variable GitLab CI sets, then `https://gitlab.com`. Without `base-url`, release-me refuses to
+run when the origin remote's host differs from that URL's host, so a self hosted project never
+sends its token to gitlab.com. A request that is redirected to another host is refused too.
 
-A `ci/gitlab-ci.yaml` job template in this repository runs `release-me run` from the image on
-GHCR, on the default branch only. Include it from the project's `.gitlab-ci.yml` and set a
-`GITLAB_TOKEN` CI/CD variable, masked and protected.
+A `ci/gitlab-ci.yaml` job template in this repository downloads the release binary, checks it
+against the release checksums and runs `release-me run` on the default branch only. It runs on
+an `alpine` image, because GitLab starts a job script through a shell and the release-me
+container image has none.
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/ostendorf-cloud/release-me/vX.Y.Z/ci/gitlab-ci.yaml
+```
+
+- Replace `vX.Y.Z` with a [release tag](https://github.com/ostendorf-cloud/release-me/releases).
+  The template carries the version of its own tag, so the tag pins the binary too.
+- The job runs in the default `deploy` stage, so no `stages` list is needed.
+- Create a project access token with the Maintainer role and the `api` and `write_repository`
+  scopes. Store it as a masked and protected CI/CD variable named `GITLAB_TOKEN`. The job
+  token cannot push the release branch by default, so the job points `origin` at the project
+  with this token.
+- The job sets `GIT_DEPTH` to `0` and fetches every tag, since release-me walks the history
+  from the last tag.
+- To run another release than the tag's, set `RELEASE_ME_VERSION` under `release-me:
+  variables:` in the project's own `.gitlab-ci.yml`. A project CI/CD variable ranks below it.
+- A release commit made through the API is signed only where web based commit signing is on
+  for the project. `pr` warns when it is not.
 
 ## Configuration
 
