@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/changelog"
@@ -28,6 +29,32 @@ import (
 // repository without "components" carries, config.Default().Resolve()'s
 // single entry.
 const mainBranch = "release-me/main"
+
+// scheduled records the tests parallelOnce or serial already decided.
+var scheduled sync.Map
+
+// parallelOnce marks t to run in parallel with the other tests, once however
+// often a test calls it, and not at all after serial. The repositories a
+// test builds are the expensive step of this package: each costs a dozen
+// git processes, and run one test after the other under the race detector
+// they added up to the timeout. A test on such a repository passes its
+// directory on and reads neither the working directory nor the
+// environment, so nothing keeps it from running beside the others.
+func parallelOnce(t *testing.T) {
+	t.Helper()
+	if _, decided := scheduled.LoadOrStore(t, struct{}{}); !decided {
+		t.Parallel()
+	}
+}
+
+// serial keeps t out of parallel, for a test that sets an environment
+// variable or the working directory: the testing package panics on
+// t.Setenv and t.Chdir in a parallel test, and a variable would reach the
+// tests running beside it. Call it before the first fixture helper.
+func serial(t *testing.T) {
+	t.Helper()
+	scheduled.Store(t, struct{}{})
+}
 
 // newPRRepo creates a git repository with a local identity and an "origin"
 // remote whose push URL, through git's pushInsteadOf configuration, is
@@ -76,6 +103,7 @@ func cloneReleaseBranch(t *testing.T, origin string) string {
 // a local commit, writes the release branch.
 func newPRRepoWithoutIdentity(t *testing.T) (dir, origin string) {
 	t.Helper()
+	parallelOnce(t)
 	origin = t.TempDir()
 	runGit(t, origin, "init", "-q", "--bare", "-b", "main")
 
@@ -230,6 +258,7 @@ func TestDoPRCommitsTheReleaseBranchThroughTheForgeAsTheTokensIdentity(t *testin
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			serial(t)
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 			t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -1363,6 +1392,7 @@ func bareBranchPushCount(t *testing.T, bareDir string) int {
 // the reflog reliably tells the fixed rerun, which never calls git push,
 // apart from the buggy one, which does.
 func TestDoPRPushesOnlyOnceForAnInitialVersionWithBuildMetadata(t *testing.T) {
+	serial(t)
 	dir, origin := newPRRepo(t)
 	runGit(t, origin, "config", "core.logAllRefUpdates", "true")
 	commitEntry(t, dir, "feat: add the next command")

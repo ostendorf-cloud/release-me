@@ -286,6 +286,7 @@ func (parenForge) CompareURL(owner, repo, base, head string) string {
 // TestDoPRPushesOnlyOnceForAnInitialVersionWithBuildMetadata, so a push of
 // a byte identical commit is still caught.
 func TestDoPRSettlesWhenTheHeadingItWritesDoesNotReadBack(t *testing.T) {
+	serial(t)
 	dir, origin := newPRRepo(t)
 	runGit(t, origin, "config", "core.logAllRefUpdates", "true")
 	commitEntry(t, dir, "chore: initial commit")
