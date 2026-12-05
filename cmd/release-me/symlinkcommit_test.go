@@ -27,6 +27,7 @@ func TestAPIReleaseCommitPreservesTrackedSymlinks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.symlinkedTemp {
+				serial(t)
 				tempRoot := t.TempDir()
 				link := filepath.Join(t.TempDir(), "temp-root")
 				if err := os.Symlink(tempRoot, link); err != nil {

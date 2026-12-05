@@ -415,6 +415,7 @@ func (f releaseListingFailsForge) PullRequests(ctx context.Context, owner, repo,
 }
 
 func TestFinishWriteEmitsWhatARunDidBeforeItsReleasePhaseFailed(t *testing.T) {
+	serial(t)
 	dir, _ := newPRRepo(t)
 	commitEntry(t, dir, "feat: add the next command")
 	path := filepath.Join(t.TempDir(), "github_output")
