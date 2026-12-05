@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.6.0](https://github.com/ostendorf-cloud/release-me/compare/v0.5.3...v0.6.0) (2026-12-05)
+
+### Features
+
+- gitlab forge ([#10](https://github.com/ostendorf-cloud/release-me/pull/10))
+
+### Bug Fixes
+
+- **scripts:** resolve the shellcheck SC2337 findings and pin shellcheck ([#202](https://github.com/ostendorf-cloud/release-me/pull/202))
+- **commentcmd:** pin the goldmark v2 differences in release notes ([#198](https://github.com/ostendorf-cloud/release-me/pull/198))
+- **commentcmd:** migrate to goldmark v2 ([#196](https://github.com/ostendorf-cloud/release-me/pull/196))
+- **ci:** mint the release app token with client-id ([#194](https://github.com/ostendorf-cloud/release-me/pull/194))
+
 ## [v0.5.3](https://github.com/ostendorf-cloud/release-me/compare/v0.5.2...v0.5.3) (2026-11-18)
 
 ### Bug Fixes
