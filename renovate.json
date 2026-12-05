@@ -1,4 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>ostendorf-cloud/workflows#v0"]
+  "extends": ["github>ostendorf-cloud/workflows#v0"],
+  "gitlabci": {
+    "description": "The gitlabci manager reads only files named .gitlab-ci.yml or .gitlab-ci.yaml by default. This repository ships the job file for other projects to include as ci/gitlab-ci.yaml, so the manager reads that path to keep the digest of its alpine image current. RELEASE_ME_VERSION in the same file is no image reference and stays with release-me's own release pull request.",
+    "managerFilePatterns": ["/^ci/gitlab-ci\\.yaml$/"]
+  }
 }
