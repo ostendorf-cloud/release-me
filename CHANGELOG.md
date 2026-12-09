@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.6.1](https://github.com/ostendorf-cloud/release-me/compare/v0.6.0...v0.6.1) (2026-12-09)
+
+### Bug Fixes
+
+- **deps:** update module github.com/yuin/goldmark/v2 to v2.1.17 ([#214](https://github.com/ostendorf-cloud/release-me/pull/214))
+
 ## [v0.6.0](https://github.com/ostendorf-cloud/release-me/compare/v0.5.3...v0.6.0) (2026-12-05)
 
 ### Features
