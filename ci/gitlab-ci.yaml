@@ -36,7 +36,7 @@ release-me:
     GIT_DEPTH: "0"
     # Fail instead of prompting when git finds no credential.
     GIT_TERMINAL_PROMPT: "0"
-    RELEASE_ME_VERSION: "0.6.0"  # release-me: version
+    RELEASE_ME_VERSION: "0.6.1"  # release-me: version
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
