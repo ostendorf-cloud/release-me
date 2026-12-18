@@ -34,6 +34,13 @@ jobs:
   # The first job downloads the release named by the VERSION file, so it
   # covers version resolution, the platform, the download, the checksum and
   # the extraction. The second builds release-me from the checkout.
+  #
+  # On a release pull request the VERSION file names the version that pull
+  # request is about to release, and that release does not exist yet, so the
+  # download would fail with HTTP 404 and no release pull request could be
+  # merged. The pick step then names the newest published release as the
+  # version input. The job still downloads, verifies, extracts and runs a real
+  # release.
   action-run-release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,9 +54,15 @@ jobs:
           persist-credentials: false
       - name: Show the system Python the action runs with
         run: command -v python3 && python3 --version
+      - name: Pick the published release to run
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pick_action_version.py
       - uses: ./action
         with:
           token: ${{ github.token }}
+          version: ${{ steps.pick.outputs.version }}
           dry-run: "true"
           verbose: "true"
 
@@ -67,9 +80,16 @@ jobs:
           persist-credentials: false
       - name: Show the system Python the action runs with
         run: command -v python3 && python3 --version
+      # See action-run-release for why the version is picked.
+      - name: Pick the published release to run
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pick_action_version.py
       - uses: ./action
         with:
           token: ${{ github.token }}
+          version: ${{ steps.pick.outputs.version }}
           dry-run: "true"
           verbose: "true"
 
