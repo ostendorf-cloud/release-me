@@ -1,36 +1,88 @@
 name: codeql
 
-# The analysis itself comes from the shared reusable workflow in
-# ostendorf-cloud/workflows instead of a copy of the CodeQL job.
-#
-# The triggers stay here: a "workflow_call" workflow carries none of its
-# own, so push, pull_request and the weekly schedule are the caller's.
-#
-# "languages" is Go alone, this repository's only compiled language. The
-# reusable workflow builds Go with CodeQL's autobuild mode and runs mise
-# first so the pinned Go toolchain is on PATH.
-#
-# The permissions block stays here because the token a called workflow gets
-# is the caller's.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
   schedule:
-    # CodeQL's own recommended default: a weekly run catches newly
-    # disclosed vulnerability patterns in code that has not changed.
     - cron: "23 4 * * 1"
 
 permissions:
   contents: read
 
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  analyze:
+  analyze-go:
+    name: analyze (go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
-      actions: read
-    uses: ostendorf-cloud/workflows/.github/workflows/reusable-codeql.yaml@v0
-    with:
-      languages: '["go"]'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: go
+          build-mode: autobuild
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:go
+
+  analyze-python:
+    name: analyze (python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: python
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:python
+
+  analyze-actions:
+    name: analyze (actions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:actions
+
+  # The old name of the Go analysis, which the ruleset still requires. It reports analyze (go).
+  analyze:
+    name: analyze / Analyze go with CodeQL
+    needs: [analyze-go]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.analyze-go.result }}
