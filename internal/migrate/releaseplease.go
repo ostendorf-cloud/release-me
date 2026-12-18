@@ -20,12 +20,13 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ostendorf-cloud/release-me/internal/config"
 	"github.com/ostendorf-cloud/release-me/internal/releasepr"
 	"github.com/ostendorf-cloud/release-me/internal/updater"
 	"github.com/ostendorf-cloud/release-me/internal/version"
 	"github.com/ostendorf-cloud/release-me/internal/workspace"
-	"gopkg.in/yaml.v3"
 )
 
 // ReadFile reads a file relative to the repository root: the package.json

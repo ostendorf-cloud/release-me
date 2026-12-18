@@ -172,28 +172,6 @@ jobs:
             ${{ runner.os }}-build-
       - run: task check:go-test
 
-  go-vet:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - name: Cache Go modules and build output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-vet-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-vet-
-            ${{ runner.os }}-govulncheck-
-            ${{ runner.os }}-test-
-            ${{ runner.os }}-build-
-      - run: task check:go-vet
-
   go-vuln:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -321,7 +299,8 @@ jobs:
   # Transition jobs. The ruleset of this repository requires the names below
   # and is managed elsewhere. Each one only reports the result of the job that
   # replaced it, so the old name stays green while the ruleset changes. Remove
-  # them in the pull request that follows the ruleset change.
+  # them in the pull request that follows the ruleset change. "vet" reports
+  # go-lint: govet is part of the lint set.
   actionlint:
     needs: [actions-lint]
     if: ${{ !cancelled() }}
@@ -459,7 +438,7 @@ jobs:
           RESULT: ${{ needs.go-test-ubuntu.result }}
 
   vet:
-    needs: [go-vet]
+    needs: [go-lint]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -467,7 +446,7 @@ jobs:
     steps:
       - run: test "$RESULT" = success
         env:
-          RESULT: ${{ needs.go-vet.result }}
+          RESULT: ${{ needs.go-lint.result }}
 
   yamllint:
     needs: [yaml-lint]
