@@ -535,13 +535,10 @@ func TestAttributionReadsEachMergesSubCommitsOnce(t *testing.T) {
 	if len(first) != 1 || first[0].Subject != "feat(duxt): add the layout prop" {
 		t.Fatalf("subCommits() = %+v, want the one branch commit", first)
 	}
-	// A second read never reaches git: with the repository gone, only the
-	// memoised sub commits can answer. Windows refuses to remove the working
-	// directory of the process, so the test leaves it first.
-	t.Chdir(t.TempDir())
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatalf("remove the repository: %v", err)
-	}
+	// A second read never reaches git: with git gone from the path, only the
+	// memoised sub commits can answer. The test hides git instead of removing
+	// the repository, since Windows keeps a directory it still has open.
+	t.Setenv("PATH", "")
 	second, err := attr.subCommits(t.Context(), merge)
 	if err != nil {
 		t.Fatalf("second subCommits() error = %v", err)
