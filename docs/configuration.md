@@ -1138,7 +1138,10 @@ REST API creates as a web based commit and signs it only where web based commit 
 for the project or its group. Reading and publishing the release branch run `git fetch`,
 `git ls-remote` and `git push` against the `origin` remote's push URL, and release-me gives each
 of them the same token, for an HTTPS remote on the forge's own host: GitHub's `github.com`, the
-GitLab instance's host. The token goes in a one shot git configuration passed through the
+GitLab instance's host from [`base-url`](#base-url), compared without a default `:443` port and
+in either letter case. Plain `http://`, another port and any other host get no token. The git
+on the machine must be 2.31 or newer, and an older one stops the run with a message naming its
+version. The token goes in a one shot git configuration passed through the
 environment of that single command, never in an argument, a file or the repository's
 configuration, and the checkout keeps no trace of it. So a checkout with
 `persist-credentials: false` needs nothing else, and one that persists its own credential works

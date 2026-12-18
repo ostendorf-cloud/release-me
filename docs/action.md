@@ -21,11 +21,14 @@ runner's os and arch, verifies the checksum, then runs `release-me run`.
 | `author-email` | Ignored, still accepted so an existing workflow keeps working. | No | empty |
 | `app-slug` | Ignored, still accepted so an existing workflow keeps working. | No | empty |
 
-The token is all the action needs for git, too. The checkout step can use
+For an HTTPS `origin` remote on `github.com`, which is what `actions/checkout` configures, the
+token is all the action needs for git, too. The checkout step can use
 `persist-credentials: false`, the recommended setting, because release-me reads and publishes
 the release branch with `token` itself and leaves nothing in the checkout's git configuration.
-A checkout that persists its credential works the same way. The checkout still needs
-`fetch-depth: 0`.
+A checkout that persists its credential works the same way. A remote that is not HTTPS on
+`github.com`, an SSH remote for one, gets no token and needs its own git credential. The
+checkout still needs `fetch-depth: 0`, and git 2.31 or newer must be on the runner, which every
+GitHub hosted runner has. An older git stops the run with a message naming the version.
 
 The three ignored inputs change nothing because the release commit is created through the
 GitHub API under the token's own identity, see

@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/pem"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -41,7 +42,7 @@ func newTokenOnlyRemote(t *testing.T) (url, bare, dir string) {
 	}
 	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testToken))
 	cgiHandler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.EqualFold(r.Header.Get("Authorization"), want) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="forge"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -51,6 +52,14 @@ func newTokenOnlyRemote(t *testing.T) (url, bare, dir string) {
 	}))
 	t.Cleanup(srv.Close)
 	url = srv.URL + "/repo.git"
+	// git trusts the test server's certificate through this test's
+	// environment only, nothing in the program can reach it.
+	pemFile := filepath.Join(t.TempDir(), "server.pem")
+	pemData := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	if err := os.WriteFile(pemFile, pemData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSL_CAINFO", pemFile)
 
 	dir = t.TempDir()
 	runGit(t, dir, "init", "-q", "-b", "main")
@@ -63,7 +72,7 @@ func newTokenOnlyRemote(t *testing.T) (url, bare, dir string) {
 
 func tokenCtx(t *testing.T, url string, token string) gitAuth {
 	t.Helper()
-	host := strings.TrimPrefix(url, "http://")
+	host := strings.TrimPrefix(url, "https://")
 	host, _, _ = strings.Cut(host, "/")
 	return gitAuth{host: host, user: "x-access-token", token: token}
 }
@@ -137,6 +146,100 @@ func TestPersistedCheckoutCredentialDoesNotBreakTheToken(t *testing.T) {
 	}
 	if got := bareBranchSHA2(t, bare, "release-me/main"); got != sha {
 		t.Fatalf("release branch = %s, want %s", got, sha)
+	}
+}
+
+func TestPersistedHeaderInAnIncludeFileDoesNotBreakTheToken(t *testing.T) {
+	url, bare, dir := newTokenOnlyRemote(t)
+	commitWithIdentity(t, dir, "chore: release 1.2.0")
+	sha := gitOut(t, dir, "rev-parse", "HEAD")
+	good := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testToken))
+	runGit(t, dir, "-c", "http.extraHeader="+good, "push", "-q", url, sha+":refs/heads/seed")
+
+	// The form newer actions/checkout versions write: the header lives in
+	// a separate file the repository's configuration includes by gitdir.
+	stale := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:fixture-stale"))
+	include := filepath.Join(t.TempDir(), "credentials.config")
+	if err := os.WriteFile(include, []byte("[http \""+strings.TrimSuffix(url, "/repo.git")+"/\"]\n\textraheader = "+stale+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "config", "includeIf.gitdir:"+filepath.Join(realDir, ".git")+".path", include)
+	// Without the token the stale header is what git sends, and it is refused.
+	if _, err := remoteBranches(t.Context(), dir, "release-me/*"); err == nil {
+		t.Fatal("the persisted stale header was not in effect, the test proves nothing")
+	}
+
+	ctx := withGitAuth(t.Context(), tokenCtx(t, url, testToken))
+	if err := publishReleaseCommit(ctx, dir, "release-me/main", sha, ""); err != nil {
+		t.Fatalf("publish with a stale header in an include file: %v", err)
+	}
+	if got := bareBranchSHA2(t, bare, "release-me/main"); got != sha {
+		t.Fatalf("release branch = %s, want %s", got, sha)
+	}
+}
+
+func TestPlainHTTPRemoteGetsNoToken(t *testing.T) {
+	ctx := withGitAuth(t.Context(), gitAuth{host: "github.com", user: "x-access-token", token: testToken})
+	if env := remoteGitEnv(ctx, "http://github.com/owner/repo.git"); env != nil {
+		t.Fatal("the token would be sent in clear text to an http:// remote")
+	}
+}
+
+func TestHostsMatchOnlyAfterDefaultPortNormalisation(t *testing.T) {
+	for _, tc := range []struct {
+		name, authHost, remote string
+		want                   bool
+	}{
+		{"same host", "github.com", "https://github.com/o/r.git", true},
+		{"explicit default port on the remote", "github.com", "https://github.com:443/o/r.git", true},
+		{"explicit default port on the base URL host", "gitlab.example.com:443", "https://gitlab.example.com/o/r.git", true},
+		{"letter case", "GitHub.com", "https://github.COM/o/r.git", true},
+		{"other port", "github.com", "https://github.com:8443/o/r.git", false},
+		{"other port on the base URL host", "gitlab.example.com:8443", "https://gitlab.example.com/o/r.git", false},
+		{"suffix host", "github.com", "https://notgithub.com/o/r.git", false},
+		{"user info", "github.com", "https://github.com@evil.example/o/r.git", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := withGitAuth(t.Context(), gitAuth{host: tc.authHost, user: "oauth2", token: testToken})
+			if got := remoteGitEnv(ctx, tc.remote) != nil; got != tc.want {
+				t.Fatalf("token sent = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRemoteAuthHostFollowsTheForge(t *testing.T) {
+	for _, tc := range []struct {
+		forge, baseURL, wantHost, wantUser string
+	}{
+		{"github", "", "github.com", "x-access-token"},
+		{"gitlab", "", "gitlab.com", "oauth2"},
+		{"gitlab", "https://gitlab.example.com:8443", "gitlab.example.com:8443", "oauth2"},
+	} {
+		a := remoteAuth(tc.forge, tc.baseURL, testToken)
+		if a.host != tc.wantHost || a.user != tc.wantUser {
+			t.Errorf("remoteAuth(%q, %q) = %q, %q, want %q, %q", tc.forge, tc.baseURL, a.host, a.user, tc.wantHost, tc.wantUser)
+		}
+	}
+}
+
+func TestCheckGitVersionRefusesAnOlderGit(t *testing.T) {
+	for output, wantErr := range map[string]bool{
+		"git version 2.30.9":                 true,
+		"git version 1.9.1":                  true,
+		"git version 2.31.0":                 false,
+		"git version 2.56.1":                 false,
+		"git version 2.39.5 (Apple Git-154)": false,
+		"git version 3.0.0":                  false,
+		"something unexpected":               false,
+	} {
+		if err := checkGitVersion(output); (err != nil) != wantErr {
+			t.Errorf("checkGitVersion(%q) = %v, want error %v", output, err, wantErr)
+		}
 	}
 }
 

@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // gitAuth is the forge token as git needs it for the remote operations:
@@ -41,26 +43,69 @@ func gitAuthFrom(ctx context.Context) (gitAuth, bool) {
 	return a, ok
 }
 
+// normalizeHost lowercases host and drops the default HTTPS port, so
+// "GitHub.com:443" and "github.com" are the same host. Any other
+// difference, another port included, stays one.
+func normalizeHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ":443")
+}
+
+// minGitVersion is the first git with GIT_CONFIG_COUNT, which carries the
+// token without an argument or a file.
+const minGitVersion = "2.31"
+
+var gitVersionCheck = sync.OnceValue(func() error {
+	out, err := exec.Command("git", "--version").Output()
+	if err != nil {
+		return fmt.Errorf("read the git version: %w", err)
+	}
+	return checkGitVersion(string(out))
+})
+
+// checkGitVersion fails when the "git --version" output names a version
+// older than minGitVersion. An output it cannot read passes: the token
+// is then tried, and git itself reports a failure.
+func checkGitVersion(output string) error {
+	fields := strings.Fields(output)
+	if len(fields) < 3 {
+		return nil
+	}
+	parts := strings.SplitN(fields[2], ".", 3)
+	if len(parts) < 2 {
+		return nil
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return nil
+	}
+	if major < 2 || (major == 2 && minor < 31) {
+		return fmt.Errorf("git %s is too old: release-me needs git %s or newer to pass the token to git", fields[2], minGitVersion)
+	}
+	return nil
+}
+
 // remoteGitEnv returns the environment for a git command that talks to
-// pushURL. For an HTTP(S) URL on the forge's own host it carries the token
+// pushURL. For an HTTPS URL on the forge's own host it carries the token
 // as a one shot "http.<origin>/.extraHeader" configuration given through
 // GIT_CONFIG_COUNT, so the token appears in no process argument, in no
 // file and in no repository configuration, and nothing is left behind
 // after the command exits. The first entry resets the headers of that URL,
 // so a credential a checkout persisted with persist-credentials: true is
 // replaced by the token instead of being sent a second time, which GitHub
-// refuses. For any other URL, a local path, SSH or another host, and
-// without a token, it returns nil: the process environment, unchanged.
+// refuses. For any other URL, a local path, SSH, plain HTTP, which would
+// send the token in clear text, or another host, and without a token, it
+// returns nil: the process environment, unchanged.
 func remoteGitEnv(ctx context.Context, pushURL string) []string {
 	a, ok := gitAuthFrom(ctx)
 	if !ok {
 		return nil
 	}
 	u, err := url.Parse(pushURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !strings.EqualFold(u.Host, a.host) {
+	if err != nil || u.Scheme != "https" || normalizeHost(u.Host) != normalizeHost(a.host) {
 		return nil
 	}
-	key := "http." + u.Scheme + "://" + u.Host + "/.extraHeader"
+	key := "http.https://" + normalizeHost(u.Host) + "/.extraHeader"
 	header := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte(a.user+":"+a.token))
 
 	n := 0
@@ -105,6 +150,11 @@ func runRemoteGit(ctx context.Context, dir, pushURL string, args ...string) (std
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = remoteGitEnv(ctx, pushURL)
+	if cmd.Env != nil {
+		if err := gitVersionCheck(); err != nil {
+			return "", "", err
+		}
+	}
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
