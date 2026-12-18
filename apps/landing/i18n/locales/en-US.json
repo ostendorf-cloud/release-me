@@ -16,8 +16,8 @@
     "dark": "Dark"
   },
   "meta": {
-    "title": "release-me: releases from your commit history",
-    "description": "release-me reads the commit history since the last tag, writes the changelog, takes the next version from Conventional Commits and opens a release pull request. GitHub and GitLab. Apache-2.0."
+    "title": "release-me: a release pull request from your commit history",
+    "description": "release-me reads the commits since the last tag and opens a release pull request with the changelog and the next version. Merge it and release-me creates the tag and the release. GitHub and GitLab. Apache-2.0."
   },
   "nav": {
     "label": "Main",
@@ -26,89 +26,131 @@
     "repository": "Source repository on GitHub"
   },
   "hero": {
-    "title": "Releases from the commit history",
-    "lead": "release-me writes one changelog entry per pull request and takes the next version from Conventional Commits. It opens a release pull request, and on merge it creates the tag and the release.",
+    "title": "A release pull request from your commit history",
+    "lead": "release-me reads the commits since the last tag, writes one changelog entry per pull request and picks the next version from Conventional Commits. You merge the release pull request, and release-me creates the tag and the release.",
     "start": "Make your first release",
-    "source": "View the source",
-    "note": "Apache-2.0. Works on GitHub and GitLab, self hosted included.",
-    "windowTitle": "A small release-me.yaml and the commands that check it",
-    "configTitle": "release-me.yaml",
-    "terminalTitle": "Terminal",
-    "pictureAlt": "A small release-me.yaml next to the commands that install release-me, check the setup and print the next version"
+    "compare": "Compare with other tools",
+    "facts": {
+      "forges": {
+        "value": "2",
+        "label": "forges: GitHub and GitLab"
+      },
+      "binary": {
+        "value": "1",
+        "label": "static binary, no runtime"
+      },
+      "license": {
+        "value": "Apache-2.0",
+        "label": "open source license"
+      }
+    },
+    "pictureAlt": "The release-me mark, a release tag with an arrow that points up, next to the headline: a release pull request from your commit history"
   },
-  "features": {
-    "eyebrow": "What it does",
-    "title": "From commits to a release",
-    "intro": "The documentation describes each of these in full.",
-    "changelog": {
-      "title": "One entry per pull request",
-      "text": "The changelog reads the history since the last tag in one of four modes: first-parent, squash, all or nested."
-    },
-    "version": {
-      "title": "Versions from Conventional Commits",
-      "text": "The entry types decide the next version. A label on the release pull request turns a run into a pre-release."
-    },
-    "pullRequest": {
-      "title": "A release pull request",
-      "text": "One pull request for each component, or one shared by all of them. It carries the changelog and bumps the version in the files you list. On merge, release-me creates the tag and the release."
-    },
-    "forges": {
-      "title": "GitHub and GitLab",
-      "text": "The same commands and the same configuration work against both, self hosted included. A GitHub Action, a GitLab job template and a container image run it in CI."
-    },
-    "dryRun": {
-      "title": "See it before it writes",
-      "text": "The commands that write accept a dry run. It prints what would change and writes nothing, not even a branch."
-    },
-    "signed": {
-      "title": "Signed releases",
-      "text": "The release workflows sign the image and the checksums file with keyless cosign signatures. The image carries an SBOM and a provenance attestation, and the archives carry a build provenance attestation."
-    },
-    "migrate": {
-      "title": "Coming from release-please",
-      "text": "A command translates a release-please setup into a release-me.yaml and writes nothing itself."
-    },
-    "skills": {
-      "title": "Skills for coding agents",
-      "text": "Two skills set up release-me in a repository or move a repository from release-please."
-    },
-    "link": "How to verify a release"
+  "install": {
+    "label": "Install or run release-me",
+    "snippet": "Snippet for {method}",
+    "method": {
+      "mise": "mise",
+      "githubAction": "GitHub Action",
+      "gitlabCi": "GitLab CI",
+      "container": "Container image",
+      "binary": "Binary download"
+    }
+  },
+  "code": {
+    "copy": "Copy",
+    "copied": "Copied"
   },
   "how": {
     "eyebrow": "How it works",
-    "title": "Four steps to a release",
-    "intro": "In CI, release-me run does the first three steps on each push to the default branch. After you merge the pull request, it does the fourth.",
+    "title": "Four steps from push to release",
+    "intro": "On every push to the default branch, release-me run does steps one to three. When you merge, it does step four.",
     "step1": {
       "title": "Read the history",
-      "text": "release-me reads the commits since the last tag and turns them into changelog entries."
+      "text": "It reads the commits since the last tag. A merge commit becomes one entry, and the title of its pull request becomes the text."
     },
     "step2": {
       "title": "Pick the version",
-      "text": "The types of the entries give the next version."
+      "text": "A feat bumps the minor version, a fix the patch version and a breaking change the major version."
     },
     "step3": {
       "title": "Open the pull request",
       "text": "It holds the changelog and the new version in the files you list. Each push updates it."
     },
     "step4": {
-      "title": "Merge to release",
-      "text": "On merge, release-me creates the tag and the release."
+      "title": "Merge",
+      "text": "You merge the pull request. release-me creates the tag and the release."
     }
   },
-  "use": {
-    "eyebrow": "Use it",
-    "title": "A release job in your CI",
-    "intro": "The GitHub Action downloads the release binary, verifies its checksum and runs release-me. Pin it to the commit of a release.",
-    "windowTitle": "A job for GitHub Actions",
-    "github": "Release with GitHub Actions",
-    "gitlab": "Release with GitLab",
-    "install": "Install release-me",
+  "config": {
+    "eyebrow": "Configuration",
+    "title": "One file in the repository root",
+    "intro": "This release-me.yaml sets the first version, turns a breaking change into a minor bump while the version is below 1.0.0 and names the changelog file.",
+    "commands": "Run release-me check to test the configuration, the labels and the token. release-me next prints the next version and writes nothing.",
+    "reference": "Read every key",
+    "fileLabel": "The release-me.yaml of the first release guide"
+  },
+  "ci": {
+    "eyebrow": "In your CI",
+    "title": "The release job",
+    "intro": "One job runs release-me run on every push to the default branch.",
+    "label": "CI system",
+    "github": "GitHub Actions",
+    "gitlab": "GitLab CI",
+    "snippet": "The release job for {forge}",
+    "githubNote": "The job uses the token of a GitHub App. The token of the workflow cannot start the checks on the release pull request that release-me opens, the token of an App can.",
+    "gitlabNote": "The job needs a project access token with the Maintainer role in a masked CI/CD variable named GITLAB_TOKEN. It pushes the release branch with that token.",
+    "githubGuide": "Release with GitHub Actions",
+    "gitlabGuide": "Release with GitLab",
     "migrate": "Migrate from release-please"
+  },
+  "features": {
+    "eyebrow": "Features",
+    "title": "What release-me does",
+    "changelog": {
+      "title": "One entry per pull request",
+      "text": "The changelog reads the history since the last tag in one of four modes: first-parent, squash, all or nested."
+    },
+    "version": {
+      "title": "Versions from Conventional Commits",
+      "text": "The entry types decide the bump. A label on the release pull request turns the run into a pre-release."
+    },
+    "components": {
+      "title": "Components for monorepos",
+      "text": "Map names to paths. Each component gets its own release pull request and version, or all share one."
+    },
+    "forges": {
+      "title": "GitHub and GitLab",
+      "text": "The same commands and the same configuration work on both, self hosted instances included."
+    },
+    "dryRun": {
+      "title": "Dry run",
+      "text": "Commands that write take a dry run. It prints what would change and creates nothing, not even a branch."
+    },
+    "signed": {
+      "title": "Signed releases",
+      "text": "The image and the checksums file carry keyless cosign signatures. The image has an SBOM and provenance, the archives have build provenance."
+    },
+    "migrate": {
+      "title": "Migrate from release-please",
+      "text": "release-me migrate release-please prints a release-me.yaml for your setup. It writes no file itself."
+    },
+    "skills": {
+      "title": "Skills for coding agents",
+      "text": "Two skills set up release-me in a repository or move it away from release-please."
+    },
+    "link": "How to verify a release"
+  },
+  "compare": {
+    "eyebrow": "Comparison",
+    "title": "How it differs from other tools",
+    "text": "The documentation compares release-me with release-please, releaser-pleaser, bumpthis, semantic-release and Changesets: forges, how each runs, monorepos, signed releases and licenses. Every answer has a source, and the page says where another tool fits better.",
+    "link": "Read the comparison"
   },
   "license": {
     "eyebrow": "License",
     "title": "Open source under Apache-2.0",
-    "text": "Use it, change it and ship it in your own tools. The source, the checks and the release workflows are in the repository.",
+    "text": "release-me is licensed under the Apache License 2.0. The source, the checks and the release workflows are in the repository.",
     "reportTitle": "Report a vulnerability",
     "reportText": "Use the private vulnerability reporting of the repository on GitHub, or write to security{'@'}ostendorf.cloud. Please do not open a public issue.",
     "reportPrivate": "Report on GitHub",

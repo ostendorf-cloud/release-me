@@ -1,0 +1,1 @@
+docker run --rm -e GITHUB_TOKEN ghcr.io/ostendorf-cloud/release-me:<version> run

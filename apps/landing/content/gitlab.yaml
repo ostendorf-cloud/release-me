@@ -1,0 +1,2 @@
+include:
+  - remote: https://raw.githubusercontent.com/ostendorf-cloud/release-me/vX.Y.Z/ci/gitlab-ci.yaml

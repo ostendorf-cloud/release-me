@@ -1,30 +1,43 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { ArrowRight, Code } from '@lucide/vue'
+import { ArrowRight, Scale } from '@lucide/vue'
 
+// The headline, what release-me does in two sentences, the two buttons, the install switch and
+// three facts about the tool. The background is HeroBackdrop.
 const { t } = useI18n()
 const links = useSiteLinks()
+const facts = [
+  { value: 'hero.facts.forges.value', label: 'hero.facts.forges.label' },
+  { value: 'hero.facts.binary.value', label: 'hero.facts.binary.label' },
+  { value: 'hero.facts.license.value', label: 'hero.facts.license.label' },
+]
 </script>
 
 <template>
-  <section class="px-4 pt-16 pb-16 sm:px-6 sm:pt-24 sm:pb-24">
+  <section class="relative isolate overflow-hidden px-4 pt-16 pb-20 sm:px-6 sm:pt-24 sm:pb-28">
+    <HeroBackdrop />
     <div class="mx-auto max-w-3xl text-center">
       <h1 class="text-4xl font-semibold tracking-tighter text-balance sm:text-6xl">{{ t('hero.title') }}</h1>
       <p class="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground text-pretty sm:text-xl">
         {{ t('hero.lead') }}
       </p>
-      <div class="mt-10 flex flex-wrap items-center justify-center gap-3">
+      <div class="mt-9 flex flex-wrap items-center justify-center gap-3">
         <UiButton v-if="links.start" as-child size="lg">
           <a :href="links.start">{{ t('hero.start') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
-        <UiButton v-if="links.repository" as-child size="lg" variant="outline">
-          <a :href="links.repository"><Code aria-hidden="true" />{{ t('hero.source') }}</a>
+        <UiButton v-if="links.compare" as-child size="lg" variant="outline">
+          <a :href="links.compare" :data-ss-any="links.compare"><Scale aria-hidden="true" />{{ t('hero.compare') }}</a>
         </UiButton>
       </div>
-      <p class="mt-6 text-sm text-muted-foreground">{{ t('hero.note') }}</p>
     </div>
-    <div class="mx-auto mt-14 max-w-6xl sm:mt-20">
-      <QuickStartPicture />
+    <div class="mx-auto mt-12 max-w-3xl">
+      <InstallSwitch />
     </div>
+    <ul class="mx-auto mt-12 grid max-w-3xl grid-cols-1 gap-6 text-center sm:grid-cols-3">
+      <li v-for="fact in facts" :key="fact.value">
+        <p class="text-2xl font-semibold tracking-tight">{{ t(fact.value) }}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t(fact.label) }}</p>
+      </li>
+    </ul>
   </section>
 </template>

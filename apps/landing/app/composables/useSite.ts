@@ -24,6 +24,8 @@ export function useSiteLinks() {
       gitlab: docsLink(settings, locale.value, '/guides/release-with-gitlab'),
       migrate: docsLink(settings, locale.value, '/guides/migrate-from-release-please'),
       verify: docsLink(settings, locale.value, '/guides/verify-a-release'),
+      configuration: docsLink(settings, locale.value, '/reference/configuration'),
+      compare: docsLink(settings, locale.value, '/concepts/compared-with-other-tools'),
       repository,
       license: repository ? `${repository}/blob/main/LICENSE` : null,
       security: repository ? `${repository}/security` : null,

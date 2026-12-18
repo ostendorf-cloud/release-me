@@ -26,9 +26,34 @@ function fencedBlocks(markdown: string, language: string): string[] {
   return blocks
 }
 
-// The hero shows a configuration and the quick start, and the use section shows a job. None of
-// them is typed for the page: each is the text of the README or of the documentation.
+// The install switch, the configuration and the CI example show snippets. None of them is typed for
+// the page: each is the text of the README or of the documentation, in both languages.
 describe('the content of the page', () => {
+  for (const [language, base] of [
+    ['English', '../../../docs'],
+    ['German', '../../../docs/de'],
+  ] as const) {
+    it(`shows the GitLab include of the GitLab guide, unchanged (${language})`, () => {
+      const guide = read(`${base}/02.guides/2.release-with-gitlab.md`)
+      expect(fencedBlocks(guide, 'yaml')).toContain(read('../content/gitlab.yaml'))
+    })
+
+    it(`shows the container command of the install page, unchanged (${language})`, () => {
+      const page = read(`${base}/01.getting-started/2.install.md`)
+      expect(fencedBlocks(page, 'sh')).toContain(read('../content/container.txt'))
+    })
+
+    it(`shows the binary download of the install page, unchanged (${language})`, () => {
+      const page = read(`${base}/01.getting-started/2.install.md`)
+      expect(fencedBlocks(page, 'sh')).toContain(read('../content/binary.txt'))
+    })
+
+    it(`shows the mise command of the install page (${language})`, () => {
+      const page = read(`${base}/01.getting-started/2.install.md`)
+      expect(fencedBlocks(page, 'sh')).toContain('mise use ubi:ostendorf-cloud/release-me\n')
+    })
+  }
+
   it('shows the configuration of the first release guide, unchanged', () => {
     const guide = read('../../../docs/01.getting-started/3.first-release.md')
     expect(fencedBlocks(guide, 'yaml')).toContain(read('../content/release-me.yaml'))

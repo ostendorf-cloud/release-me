@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-// The mark of the product: three blades around a hub. The same drawing as the icon of the site.
+// The mark of the product: a release tag with an arrow that points up, for the next version. The
+// same drawing as the icon of the site (public/favicon.svg) and the two files public/mark.svg and
+// public/mark-dark.svg.
 </script>
 
 <template>
@@ -11,9 +13,9 @@
     aria-hidden="true"
     focusable="false"
   >
-    <path d="M12 12 L10.6 3.2 Q12 1.8 13.4 3.2 Z" />
-    <path d="M12 12 L10.6 3.2 Q12 1.8 13.4 3.2 Z" transform="rotate(120 12 12)" />
-    <path d="M12 12 L10.6 3.2 Q12 1.8 13.4 3.2 Z" transform="rotate(240 12 12)" />
-    <circle cx="12" cy="12" r="2" />
+    <path
+      fill-rule="evenodd"
+      d="M3.5 6A2.5 2.5 0 0 1 6 3.5h7.6a2.5 2.5 0 0 1 1.77.73l5.4 5.4a3 3 0 0 1 0 4.24l-5.4 5.4a2.5 2.5 0 0 1-1.77.73H6A2.5 2.5 0 0 1 3.5 18Zm5.5 3.2L5.6 12.9h2.2V16h2.4v-3.1h2.2Z"
+    />
   </svg>
 </template>
