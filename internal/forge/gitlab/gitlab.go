@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 )
@@ -220,7 +221,7 @@ func (f *Forge) CreatePullRequest(
 	}
 
 	var mr mergeRequest
-	if _, err := f.do(ctx, http.MethodPost, path, payload, &mr); err != nil {
+	if err := f.createMergeRequest(ctx, path, payload, &mr); err != nil {
 		return forge.PullRequest{}, fmt.Errorf("gitlab: create merge request %s onto %s: %w", head, base, err)
 	}
 	if len(labels) > 0 {
@@ -231,6 +232,40 @@ func (f *Forge) CreatePullRequest(
 	result := toPullRequest(mr)
 	result.Labels = labels
 	return result, nil
+}
+
+// branchLagAttempts and branchLagDelay bound the wait for a branch that was
+// just pushed to show up in the API.
+const (
+	branchLagAttempts = 6
+	branchLagDelay    = time.Second
+)
+
+// createMergeRequest posts the merge request. A self hosted GitLab can answer
+// 400 "source_branch does not exist" for a branch git pushed a moment before:
+// the API sees the branch a short time after the push. That answer is retried
+// with a growing delay, and any other error is returned at once.
+func (f *Forge) createMergeRequest(ctx context.Context, path string, payload map[string]string, out *mergeRequest) error {
+	var err error
+	for attempt := 1; ; attempt++ {
+		var resp *reply
+		resp, err = f.do(ctx, http.MethodPost, path, payload, out)
+		if err == nil || attempt == branchLagAttempts || !branchNotYetVisible(resp, err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt) * branchLagDelay):
+		}
+	}
+}
+
+// branchNotYetVisible reports whether err is GitLab's 400 for a source branch
+// the API does not list yet.
+func branchNotYetVisible(resp *reply, err error) bool {
+	return resp != nil && resp.StatusCode == http.StatusBadRequest &&
+		strings.Contains(err.Error(), "source_branch") && strings.Contains(err.Error(), "does not exist")
 }
 
 // UpdatePullRequest implements forge.Forge. The draft marker lives in the

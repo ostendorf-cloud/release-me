@@ -170,6 +170,55 @@ func TestPullRequestsFollowsPagination(t *testing.T) {
 	}
 }
 
+func TestCreatePullRequestWaitsForABranchTheAPIDoesNotListYet(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	posts := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		posts++
+		first := posts == 1
+		mu.Unlock()
+		if first {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"message":{"source_branch":["does not exist"]}}`)
+			return
+		}
+		fmt.Fprint(w, `{"iid": 7, "title": "chore(main): release v0.1.0"}`)
+	})
+	f, _ := newTestForge(t, mux)
+
+	got, err := f.CreatePullRequest(context.Background(), "owner", "repo", "main", "release-me/main",
+		"chore(main): release v0.1.0", "body", nil, false)
+	if err != nil {
+		t.Fatalf("CreatePullRequest() error = %v", err)
+	}
+	if got.Number != 7 || posts != 2 {
+		t.Fatalf("number = %d after %d posts, want 7 after 2", got.Number, posts)
+	}
+}
+
+func TestCreatePullRequestReturnsOtherBadRequestsAtOnce(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	posts := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		posts++
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"message":{"title":["is too long"]}}`)
+	})
+	f, _ := newTestForge(t, mux)
+
+	_, err := f.CreatePullRequest(context.Background(), "owner", "repo", "main", "release-me/main", "t", "b", nil, false)
+	if err == nil || posts != 1 {
+		t.Fatalf("error = %v after %d posts, want an error after 1", err, posts)
+	}
+}
+
 func TestCreatePullRequestCreatesAndLabelsIt(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
