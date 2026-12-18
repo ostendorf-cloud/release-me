@@ -1,0 +1,7 @@
+version=X.Y.Z
+archive=release-me_linux_amd64.tar.gz
+base=https://github.com/ostendorf-cloud/release-me/releases/download/v${version}
+curl -fsSLO "${base}/${archive}"
+curl -fsSLO "${base}/release-me_${version}_checksums.txt"
+grep " ${archive}\$" "release-me_${version}_checksums.txt" | sha256sum -c -
+tar -xzf "${archive}" release-me

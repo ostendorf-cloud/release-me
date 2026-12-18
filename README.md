@@ -10,8 +10,8 @@
 
 **Releases a repository from its commit history: changelog, next version, release pull request, tag and release**
 
-[![Release](https://img.shields.io/github/v/release/ostendorf-cloud/release-me?style=flat-square&labelColor=24292f&color=00656e)](https://github.com/ostendorf-cloud/release-me/releases)
-[![License](https://img.shields.io/badge/license-Apache--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/ostendorf-cloud/release-me?style=flat-square&labelColor=24292f&color=6741ca)](https://github.com/ostendorf-cloud/release-me/releases)
+[![License](https://img.shields.io/badge/license-Apache--2.0-6741ca?style=flat-square&labelColor=24292f)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/release-me/checks.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/release-me/actions/workflows/checks.yaml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/release-me?label=OpenSSF%20Scorecard&style=flat-square&labelColor=24292f)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/release-me)
 

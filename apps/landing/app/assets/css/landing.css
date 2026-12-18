@@ -1,74 +1,92 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The brand of release-me, the same tokens as the documentation (apps/docs/app/assets/css/main.css):
- * calm neutral grays and one restrained accent in a cool green-blue. They override the tokens of the
- * UI library. Keep the two files in step.
+ * neutral grays with a hint of violet and one accent, a violet, the color a merged pull request has
+ * on GitHub. They override the tokens of the UI library. Keep the two files in step.
  * This is the only place of the landing page with color values.
+ *
+ * Contrast, computed from the OKLCH values (WCAG 2.x ratios):
+ *   light: foreground on background 17.7, muted text on background 6.4, accent on background 6.4,
+ *          accent text on a muted surface 5.9, primary foreground on primary 6.3, control border 3.6.
+ *   dark:  foreground on background 17.4, muted text on background 7.9, accent on background 8.7,
+ *          accent text on a muted surface 7.2, primary foreground on primary 8.5, control border 4.2.
  */
 :root {
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.21 0.005 250);
+  --background: oklch(0.992 0.002 290);
+  --foreground: oklch(0.2 0.02 290);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.005 250);
+  --card-foreground: oklch(0.2 0.02 290);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.005 250);
+  --popover-foreground: oklch(0.2 0.02 290);
 
-  --primary: oklch(0.46 0.085 205);
+  --primary: oklch(0.5 0.2 290);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.968 0.003 250);
-  --secondary-foreground: oklch(0.27 0.005 250);
-  --muted: oklch(0.968 0.003 250);
-  --muted-foreground: oklch(0.49 0.01 250);
-  --accent: oklch(0.955 0.004 250);
-  --accent-foreground: oklch(0.21 0.005 250);
+  --secondary: oklch(0.965 0.008 290);
+  --secondary-foreground: oklch(0.27 0.02 290);
+  --muted: oklch(0.965 0.008 290);
+  --muted-foreground: oklch(0.48 0.02 290);
+  --accent: oklch(0.94 0.02 290);
+  --accent-foreground: oklch(0.2 0.02 290);
   --destructive: oklch(0.5 0.19 27);
 
-  --border: oklch(0.92 0.003 250);
-  --input: oklch(0.62 0.01 250);
-  --ring: oklch(0.46 0.085 205);
+  --border: oklch(0.91 0.012 290);
+  --input: oklch(0.62 0.02 290);
+  --ring: oklch(0.5 0.2 290);
 
-  --sidebar: oklch(0.985 0.002 250);
-  --sidebar-foreground: oklch(0.27 0.005 250);
-  --sidebar-primary: oklch(0.46 0.085 205);
+  --sidebar: oklch(0.985 0.004 290);
+  --sidebar-foreground: oklch(0.27 0.02 290);
+  --sidebar-primary: oklch(0.5 0.2 290);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.955 0.004 250);
-  --sidebar-accent-foreground: oklch(0.21 0.005 250);
-  --sidebar-border: oklch(0.92 0.003 250);
-  --sidebar-ring: oklch(0.46 0.085 205);
+  --sidebar-accent: oklch(0.94 0.02 290);
+  --sidebar-accent-foreground: oklch(0.2 0.02 290);
+  --sidebar-border: oklch(0.91 0.012 290);
+  --sidebar-ring: oklch(0.5 0.2 290);
+
+  /* The background of the hero and the sections: three soft lights and a grid. They are decoration
+     and carry no text. The lights are the accent hue, a blue and a rose. */
+  --glow-a: oklch(0.72 0.17 295 / 0.26);
+  --glow-b: oklch(0.8 0.1 235 / 0.24);
+  --glow-c: oklch(0.82 0.11 350 / 0.18);
+  --grid-line: oklch(0.5 0.04 290 / 0.09);
 }
 
 .dark {
-  --background: oklch(0.17 0.005 250);
-  --foreground: oklch(0.96 0.003 250);
-  --card: oklch(0.2 0.005 250);
-  --card-foreground: oklch(0.96 0.003 250);
-  --popover: oklch(0.22 0.005 250);
-  --popover-foreground: oklch(0.96 0.003 250);
+  --background: oklch(0.155 0.02 290);
+  --foreground: oklch(0.96 0.005 290);
+  --card: oklch(0.2 0.02 290);
+  --card-foreground: oklch(0.96 0.005 290);
+  --popover: oklch(0.22 0.02 290);
+  --popover-foreground: oklch(0.96 0.005 290);
 
-  --primary: oklch(0.78 0.1 195);
-  --primary-foreground: oklch(0.17 0.01 250);
-  --secondary: oklch(0.26 0.005 250);
-  --secondary-foreground: oklch(0.96 0.003 250);
-  --muted: oklch(0.26 0.005 250);
-  --muted-foreground: oklch(0.72 0.01 250);
-  --accent: oklch(0.3 0.006 250);
-  --accent-foreground: oklch(0.96 0.003 250);
+  --primary: oklch(0.76 0.14 295);
+  --primary-foreground: oklch(0.17 0.02 290);
+  --secondary: oklch(0.25 0.02 290);
+  --secondary-foreground: oklch(0.96 0.005 290);
+  --muted: oklch(0.25 0.02 290);
+  --muted-foreground: oklch(0.72 0.02 290);
+  --accent: oklch(0.3 0.03 290);
+  --accent-foreground: oklch(0.96 0.005 290);
   --destructive: oklch(0.7 0.16 25);
 
-  --border: oklch(0.3 0.005 250);
-  --input: oklch(0.56 0.01 250);
-  --ring: oklch(0.78 0.1 195);
+  --border: oklch(0.3 0.02 290);
+  --input: oklch(0.56 0.02 290);
+  --ring: oklch(0.76 0.14 295);
 
-  --sidebar: oklch(0.2 0.005 250);
-  --sidebar-foreground: oklch(0.96 0.003 250);
-  --sidebar-primary: oklch(0.78 0.1 195);
-  --sidebar-primary-foreground: oklch(0.17 0.01 250);
-  --sidebar-accent: oklch(0.3 0.006 250);
-  --sidebar-accent-foreground: oklch(0.96 0.003 250);
-  --sidebar-border: oklch(0.3 0.005 250);
-  --sidebar-ring: oklch(0.78 0.1 195);
+  --sidebar: oklch(0.2 0.02 290);
+  --sidebar-foreground: oklch(0.96 0.005 290);
+  --sidebar-primary: oklch(0.76 0.14 295);
+  --sidebar-primary-foreground: oklch(0.17 0.02 290);
+  --sidebar-accent: oklch(0.3 0.03 290);
+  --sidebar-accent-foreground: oklch(0.96 0.005 290);
+  --sidebar-border: oklch(0.3 0.02 290);
+  --sidebar-ring: oklch(0.76 0.14 295);
+
+  --glow-a: oklch(0.55 0.2 295 / 0.38);
+  --glow-b: oklch(0.55 0.13 235 / 0.24);
+  --glow-c: oklch(0.55 0.17 350 / 0.16);
+  --grid-line: oklch(0.8 0.03 290 / 0.07);
 }
 
 /* The color mode control has an icon for each choice. The attribute on the html element, set before
@@ -89,8 +107,68 @@ html {
   scroll-padding-top: 5rem;
 }
 
+/* The lights of the hero: a large one in the accent hue at the top, a blue one on the right and a
+   rose one on the left. Static gradients, so they cost nothing to paint after the first frame. */
+.backdrop-glow {
+  background:
+    radial-gradient(60rem 32rem at 50% -4rem, var(--glow-a), transparent 70%),
+    radial-gradient(34rem 26rem at 92% 18%, var(--glow-b), transparent 70%),
+    radial-gradient(30rem 24rem at 4% 34%, var(--glow-c), transparent 70%);
+}
+
+/* A grid that fades out toward the edges and the bottom. */
+.backdrop-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 3rem 3rem;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 0%, currentColor 25%, transparent 78%);
+}
+
+/* The commit graph shows at the sides only. It fades out toward the middle, where the text is, and
+   toward the top and the bottom edge. */
+.backdrop-graph {
+  mask-image: radial-gradient(ellipse 52% 80% at 50% 55%, transparent 55%, currentColor 100%);
+}
+
+/* The light at the top of a section below the hero. */
+.section-glow {
+  background: radial-gradient(48rem 14rem at 50% 0, var(--glow-a), transparent 72%);
+}
+
+/* A hairline between two sections that is brightest in the middle. */
+.section-edge {
+  position: relative;
+}
+
+.section-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--primary) 50%, transparent);
+  opacity: 0.35;
+}
+
+/* The commit graph behind the hero: the dashes on the branches move along the line, slowly. */
+.commit-flow {
+  stroke-dasharray: 3 11;
+  animation: commit-flow 40s linear infinite;
+}
+
+@keyframes commit-flow {
+  to {
+    stroke-dashoffset: -280;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .commit-flow {
+    animation: none;
   }
 }

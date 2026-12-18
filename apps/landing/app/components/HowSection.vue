@@ -13,7 +13,8 @@ const steps = [
 </script>
 
 <template>
-  <section aria-labelledby="how" class="border-t bg-muted/40 px-4 py-20 sm:px-6 sm:py-28">
+  <section aria-labelledby="how" class="section-edge relative isolate px-4 py-20 sm:px-6 sm:py-28">
+    <div class="section-glow pointer-events-none absolute inset-0 -z-10" aria-hidden="true" />
     <SectionHeading
       id="how"
       :eyebrow="t('how.eyebrow')"
@@ -21,16 +22,18 @@ const steps = [
       :title="t('how.title')"
       :intro="t('how.intro')"
     />
-    <ol class="mx-auto mt-14 grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8">
-      <li v-for="(step, index) in steps" :key="step.title" class="flex flex-col gap-3">
-        <span
-          class="flex size-9 items-center justify-center rounded-full border border-primary text-sm font-semibold text-primary tabular-nums"
-          aria-hidden="true"
-        >
-          {{ index + 1 }}
-        </span>
-        <h3 class="text-lg leading-snug font-semibold">{{ t(step.title) }}</h3>
-        <p class="text-muted-foreground">{{ t(step.text) }}</p>
+    <ol class="mx-auto mt-14 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <li v-for="(step, index) in steps" :key="step.title">
+        <div class="flex h-full flex-col gap-3 rounded-xl border bg-card/80 p-6">
+          <span
+            class="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground tabular-nums"
+            aria-hidden="true"
+          >
+            {{ index + 1 }}
+          </span>
+          <h3 class="text-lg leading-snug font-semibold">{{ t(step.title) }}</h3>
+          <p class="text-muted-foreground">{{ t(step.text) }}</p>
+        </div>
       </li>
     </ol>
   </section>

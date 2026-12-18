@@ -1,12 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <style>
-    .rotor { fill: oklch(0.46 0.085 205); }
-    @media (prefers-color-scheme: dark) { .rotor { fill: oklch(0.78 0.1 195); } }
+    .mark { fill: oklch(0.5 0.2 290); }
+    @media (prefers-color-scheme: dark) { .mark { fill: oklch(0.76 0.14 295); } }
   </style>
-  <g class="rotor">
-    <path d="M12 12 L10.6 3.2 Q12 1.8 13.4 3.2 Z" />
-    <path d="M12 12 L10.6 3.2 Q12 1.8 13.4 3.2 Z" transform="rotate(120 12 12)" />
-    <path d="M12 12 L10.6 3.2 Q12 1.8 13.4 3.2 Z" transform="rotate(240 12 12)" />
-    <circle cx="12" cy="12" r="2" />
-  </g>
+  <path class="mark" fill-rule="evenodd" d="M3.5 6A2.5 2.5 0 0 1 6 3.5h7.6a2.5 2.5 0 0 1 1.77.73l5.4 5.4a3 3 0 0 1 0 4.24l-5.4 5.4a2.5 2.5 0 0 1-1.77.73H6A2.5 2.5 0 0 1 3.5 18Zm5.5 3.2L5.6 12.9h2.2V16h2.4v-3.1h2.2Z" />
 </svg>
