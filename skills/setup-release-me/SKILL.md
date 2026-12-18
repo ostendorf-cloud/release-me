@@ -12,8 +12,10 @@ Give a repository a working **release-me** setup: one `release-me.yaml`, the lab
 handed to the human to create, one release workflow, and a dry run proving the three agree.
 Read the references at the pinned release, never `main`, and take them over the README, which
 only summarises them:
-`https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/configuration.md` for every
-`release-me.yaml` key and `.../docs/action.md` for every action input and output. This skill
+`https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/04.reference/1.configuration.md`
+for every
+`release-me.yaml` key and `.../docs/04.reference/3.github-action.md` for every action input and
+output. This skill
 decides which of them the repository needs.
 
 ## When to use
@@ -117,7 +119,8 @@ write after confirmation:
 - The labels: every one `release-me.yaml` names, compared against
   `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'`. Each missing one is listed
   for the human to create; labels are repository settings, and the skill creates none.
-- `.github/workflows/release.yaml` from `docs/action.md`'s "Triggering the workflow" section:
+- `.github/workflows/release.yaml` from `docs/04.reference/3.github-action.md`'s "Triggering the
+  workflow" section:
   `push` to the default
   branch plus `pull_request` with types `labeled` and `unlabeled`, the job guard listing
   exactly the configured pending, tagged and pre-release label names, a checkout of the base

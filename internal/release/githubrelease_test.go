@@ -554,7 +554,7 @@ func TestReleaseDraftsTheReleaseUnderDraftAndLeavesItForAHuman(t *testing.T) {
 // tag does not exist yet and the major tag is ahead of the newest published
 // version until the draft is published. Deferring the move instead would
 // never move the tag at all, since nothing runs after that publish; see
-// applyMajorTag and docs/configuration.md's major-tag key.
+// applyMajorTag and docs/04.reference/1.configuration.md's major-tag key.
 func TestReleaseMovesTheMajorTagOntoADraftedRelease(t *testing.T) {
 	t.Parallel()
 	component := func(tagOnPublish, draft bool) release.Component {

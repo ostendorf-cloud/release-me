@@ -29,6 +29,9 @@ and are not repeated here.
   of the check the shared DCO workflow runs from its own repository. The license checks live
   here too: `license_files.py`, `check_license_headers.py` and `check_license_spdx.py`. No
   shell script is left in the repository.
+- `docs/`: the user documentation as Markdown in duxt's numbered layout, English in `docs/` and
+  German in `docs/de/`. `apps/docs/`: the duxt site that builds it. `task dev:docs` serves it.
+  A change a user sees changes both languages.
 - `release-me.yaml`: the tool's own release configuration.
 - `skills/`: agent skills for using release-me, one folder each, shipped through skills.sh.
 
@@ -61,7 +64,8 @@ task run -- next     # run the CLI from source
 - The config surface has one canonical key order: identity (components only), version rules,
   changelog, files, pull request, release commit, tags and releases, labels and comments,
   components, environment. It lives in the `Config` struct in `internal/config/config.go` and
-  in `docs/configuration.md`'s headings. Every config struct, `Load` and `Resolve`'s literals,
+  in `docs/04.reference/1.configuration.md`'s headings. Every config struct, `Load` and `Resolve`'s
+  literals,
   the doc headings and a new key follow it.
 - License header first in every `.go` and `.py` file (and any `.sh` file, should one ever
   return), a blank line, then the package comment where one exists. Python files carry it with

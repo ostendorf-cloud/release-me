@@ -1,0 +1,8 @@
+{
+  "name": "release-me",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": "26.15.0"
+  }
+}
