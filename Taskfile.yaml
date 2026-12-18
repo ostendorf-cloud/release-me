@@ -57,7 +57,6 @@ tasks:
       - check:markdown-lint
       - check:python-lint
       - check:scripts-test
-      - check:shell-lint
       - check:yaml-lint
 
   check:action-test:
@@ -65,14 +64,14 @@ tasks:
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
-      - python -m unittest discover --start-directory tests --verbose
+      - python -m unittest discover --start-directory tests --pattern "test_release_me_action.py" --verbose
 
   check:scripts-test:
-    desc: Shell script tests of this repository's own CI scripts
+    desc: Tests of the helper scripts of this repository, offline
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     cmds:
-      - scripts/check-dco_test.sh
-      - scripts/publish-release-assets_test.sh
-      - scripts/check-license-spdx_test.sh
+      - python -m unittest discover --start-directory tests --pattern "test_script_*.py" --verbose
 
   check:actions-lint:
     desc: GitHub Actions workflow lint
@@ -130,23 +129,16 @@ tasks:
       - "{{.ENGINE}} build --file build/release-me/Containerfile ."
 
   check:license-headers:
-    desc: License header presence check for every Go and shell file
+    desc: License header presence check for every Go, shell and Python file
     cmds:
-      # The file set comes from scripts/license-files.sh, shared with the CI
+      # The file set comes from scripts/license_files.py, shared with the CI
       # job and check:license-spdx. An empty set fails instead of passing.
-      - |
-        files=$(scripts/license-files.sh)
-        if [ -z "$files" ]; then
-          echo "no file matched scripts/license-files.sh, nothing was checked" >&2
-          exit 1
-        fi
-        printf '%s\n' "$files" | tr '\n' '\0' |
-          xargs -0 addlicense -check -c "Simon Ostendorf" -y 2026 -l apache -s=only
+      - python scripts/check_license_headers.py
 
   check:license-spdx:
     desc: Check that the SPDX identifier of every covered file names the license in LICENSE
     cmds:
-      - scripts/check-license-spdx.sh
+      - python scripts/check_license_spdx.py
 
   check:markdown-lint:
     desc: Markdown lint
@@ -154,15 +146,10 @@ tasks:
       - markdownlint-cli2 "**/*.md"
 
   check:python-lint:
-    desc: Lint and format check of the Python of the composite action and its tests
+    desc: Lint and format check of the Python of the composite action, the helper scripts and their tests
     cmds:
       - ruff check .
       - ruff format --check .
-
-  check:shell-lint:
-    desc: Shell script lint for this repository's own CI scripts
-    cmds:
-      - shellcheck scripts/*.sh
 
   check:yaml-lint:
     desc: YAML lint

@@ -23,10 +23,12 @@ and are not repeated here.
 - `action/`: the composite action. `action.yaml` calls the steps in `release_me_action.py`,
   Python standard library only, tested in `tests/`. `build/release-me/Containerfile`: the image
   for runners with an image cache.
-- `scripts/`: CI glue specific to this repository's own workflows, such as attaching and
-  publishing release assets after `release.yaml` drafts a release, and `check-dco.sh`, a local
-  copy of the check the shared DCO workflow runs from its own repository. The license checks
-  live here too: `license-files.sh`, `check-license-spdx.sh` and its test.
+- `scripts/`: CI glue specific to this repository's own workflows, in Python standard library
+  only, tested in `tests/test_script_*.py`: `publish_release_assets.py` attaches and publishes
+  the release assets after `release.yaml` drafts a release, and `check_dco.py` is a local copy
+  of the check the shared DCO workflow runs from its own repository. The license checks live
+  here too: `license_files.py`, `check_license_headers.py` and `check_license_spdx.py`. No
+  shell script is left in the repository.
 - `release-me.yaml`: the tool's own release configuration.
 - `skills/`: agent skills for using release-me, one folder each, shipped through skills.sh.
 
@@ -61,9 +63,9 @@ task run -- next     # run the CLI from source
   components, environment. It lives in the `Config` struct in `internal/config/config.go` and
   in `docs/configuration.md`'s headings. Every config struct, `Load` and `Resolve`'s literals,
   the doc headings and a new key follow it.
-- License header first in every `.go`, `.sh` and `.py` file, a blank line, then the package
-  comment where one exists. Shell and Python files carry it with `#` instead of `//`, after the
-  shebang where there is one:
+- License header first in every `.go` and `.py` file (and any `.sh` file, should one ever
+  return), a blank line, then the package comment where one exists. Python files carry it with
+  `#` instead of `//`, after the shebang where there is one:
 
 ```text
 // Copyright 2026 Simon Ostendorf
@@ -76,7 +78,7 @@ Two checks enforce it, and neither replaces the other:
   at all. It accepts any file that already holds a header, whatever the license, holder or year: a file
   with only `// SPDX-License-Identifier: Elastic-2.0` passes it. It skips generated Go files,
   the ones marked `// Code generated ... DO NOT EDIT.`.
-- `check:license-spdx` runs `scripts/check-license-spdx.sh`. It reads the license from the
+- `check:license-spdx` runs `scripts/check_license_spdx.py`. It reads the license from the
   opening lines of `LICENSE` and compares it with the `SPDX-License-Identifier` line in the
   first 5 lines of every covered file. It fails a wrong or missing identifier. It also fails
   when `LICENSE` is swapped and the headers are not. It does not read the copyright holder or
@@ -101,18 +103,18 @@ check is a guard against a wrong header, not a license classifier.
 
 A new license needs a new row in the script and a test case.
 
-Both checks read the covered files from `scripts/license-files.sh`. It lists every regular `.go`,
+Both checks read the covered files from `scripts/license_files.py`. It lists every regular `.go`,
 `.sh` and `.py` file, except copies under `.worktrees/` and `.claude/worktrees/`. Nothing else is
 excluded. A symlink to a source file is covered by neither check.
 
 - Markdown, YAML, JSON, TOML, the `Containerfile`, `go.mod`, `go.sum`, `LICENSE` and `VERSION`
   carry no header. That is a decision, not an oversight.
-- A new file type that should carry a header is added in `scripts/license-files.sh` only. The
+- A new file type that should carry a header is added in `scripts/license_files.py` only. The
   CI `license` job calls that script, so the file set cannot drift between the checks.
 - No file is generated today. The day one arrives, `check:license-headers` skips it and
   `check:license-spdx` fails it. Then either give the generator the header line, or exclude
-  the file in `scripts/license-files.sh` with a comment that says why.
-- `scripts/check-license-spdx_test.sh` runs both directions on scratch copies. A wrong header
+  the file in `scripts/license_files.py` with a comment that says why.
+- `tests/test_script_license.py` runs both directions on scratch copies. A wrong header
   fails. A swapped `LICENSE` fails.
 
 ## Git
@@ -131,15 +133,14 @@ excluded. A symlink to a source file is covered by neither check.
   `task check:license-headers`, the one CI job that does not call its matching task. The check
   is shared infrastructure now, maintained in one place for every repository in the
   organisation. `task check:license-headers` stays for local development and runs the same
-  tool with the same flags over the same files, listed by `scripts/license-files.sh`.
+  tool with the same flags over the same files, listed by `scripts/license_files.py`.
 - The jobs `action-run-release` and `action-run-source` run `uses: ./action` in dry-run mode, not a
   task: they test the action the way a consumer calls it.
 - The same holds for the `renovate-config` job, which calls the shared
   `reusable-renovate-config.yaml`, and for the `signoff` job of `dco.yaml`.
 
-- `scripts/check-dco.sh` and its test stay in this repository although
+- `scripts/check_dco.py` and its test stay in this repository although
   `.github/workflows/dco.yaml` only calls the shared `reusable-dco.yaml`. That reusable workflow
-  runs its own copy of the script from its own repository and reads no file of this one. The
-  copy here serves local runs and as a parity reference, and is byte-identical to the shared
-  one today. `scripts/check-dco_test.sh` checks only the behaviour of this copy, so a drift
-  shows only in a comparison of the two files, for example of their `git hash-object` values.
+  runs its own check from its own repository and reads no file of this one. The copy here serves
+  local runs and as a reference of the rule. `tests/test_script_check_dco.py` checks only the
+  behaviour of this copy, so a drift shows only in a comparison of the two on the same commits.

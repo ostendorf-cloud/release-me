@@ -313,13 +313,13 @@ jobs:
   # then checks against "apache" with addlicense "1.2.0". Both already match
   # what mise.toml pins and what Taskfile.yaml passes.
   #
-  # The file set is scripts/license-files.sh, the one place that names it.
+  # The file set is scripts/license_files.py, the one place that names it.
   license:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-license.yaml@v0
     with:
       copyright-holder: Simon Ostendorf
       year: "2026"
-      find-commands: bash scripts/license-files.sh
+      find-commands: python3 scripts/license_files.py
 
   # Presence is not correctness: the license job accepts a header that names
   # another license. This job compares the SPDX identifier of every covered
@@ -370,16 +370,6 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:scripts-test
 
-  shell-lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task check:shell-lint
-
   yaml-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -393,7 +383,8 @@ jobs:
   # Transition jobs. The ruleset of this repository requires the names below
   # and is managed elsewhere. Each one only reports the result of the job that
   # replaced it, so the old name stays green while the ruleset changes. Remove
-  # them in the pull request that follows the ruleset change. "vet" reports
+  # them in the pull request that follows the ruleset change. "shell-lint" and
+  # "shellcheck" report python-lint: no shell file is left in the repository. "vet" reports
   # go-lint: govet is part of the lint set.
   actionlint:
     needs: [actions-lint]
@@ -496,8 +487,8 @@ jobs:
         env:
           RESULT: ${{ needs.markdown-lint.result }}
 
-  shellcheck:
-    needs: [shell-lint]
+  shell-lint:
+    needs: [python-lint]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -505,7 +496,18 @@ jobs:
     steps:
       - run: test "$RESULT" = success
         env:
-          RESULT: ${{ needs.shell-lint.result }}
+          RESULT: ${{ needs.python-lint.result }}
+
+  shellcheck:
+    needs: [python-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.python-lint.result }}
 
   test-macos:
     name: test (macos-latest)

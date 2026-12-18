@@ -122,7 +122,7 @@ A component name with a `-` in it needs the index form,
 a draft for a human to review and publish. The run that creates it reports the tag the same
 way a published release's is reported, in the outputs above and in `released-tag`; only a
 later run's resume is skipped, so that marker is not printed again while the draft waits.
-That first run's tag still reaches the publish step below: `publish-release-assets.sh` acts
+That first run's tag still reaches the publish step below: `publish_release_assets.py` acts
 on every tag `tags` carries, with no filter for one drafted on purpose, so it attaches
 assets and publishes this component's release exactly as it would any other draft. Setting
 `github-release-draft` adds no human gate to that workflow. Keep automatic publish steps off for that
@@ -146,7 +146,7 @@ for what each setting needs from the calling workflow:
   immutability, and a draft fires no `release` webhook at all, so the same job that tagged and
   drafted it must also build, attach and publish it itself, for example with
   `gh release upload` followed by `gh release edit --draft=false`; see this repository's own
-  `release.yaml` and `scripts/publish-release-assets.sh` for the full shape, the one this
+  `release.yaml` and `scripts/publish_release_assets.py` for the full shape, the one this
   repository uses. That script and GoReleaser require the tag ref to exist, so keep
   `force-tag-creation: true` with this shape. With deferred tags, build from the release's
   `targetCommitish` using tooling that supports a missing tag ref before publishing.
