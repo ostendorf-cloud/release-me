@@ -26,6 +26,16 @@ tasks:
     cmds:
       - go run ./cmd/release-me {{.CLI_ARGS}}
 
+  gitignore:sync:
+    desc: Bring the managed region of .gitignore up to the newest template versions
+    cmds:
+      - gitignore-sync sync
+
+  check:gitignore:
+    desc: Fails when .gitignore is out of sync with the stacks of its managed region
+    cmds:
+      - gitignore-sync check
+
   lint:fmt:
     desc: Go format check through golangci-lint
     cmds:
@@ -124,6 +134,7 @@ tasks:
   check:
     desc: Every check, one after another
     cmds:
+      - task: check:gitignore
       - task: lint:fmt
       - task: lint:vet
       - task: lint:golangci
