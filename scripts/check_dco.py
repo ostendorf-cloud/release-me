@@ -5,7 +5,12 @@
 Writes a Markdown report that names the commits that do not. Exits 0 when every
 commit passes, 1 when at least one fails, 2 when the input is unusable.
 
-The input is the JSON of GitHub's "list commits on a pull request" endpoint, read
+The commits come from one of two sources. With `--git BASE HEAD` the script reads the
+commits of the range BASE..HEAD from the local repository, which is what the CI job and
+`task check:dco` do. A commit whose author name or email names a bot (`[bot]`) is skipped
+there, since the local history does not know GitHub accounts.
+
+Otherwise the input is the JSON of GitHub's "list commits on a pull request" endpoint, read
 from standard input or from the files named as arguments:
 
     gh api --paginate "repos/${REPO}/pulls/${PR}/commits" | python3 scripts/check_dco.py
@@ -40,6 +45,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -89,6 +95,64 @@ def read_commits(streams: Sequence[IO[str]]) -> list[dict[str, Any]]:
                     raise InputError("the input holds a value that is no commit object")
                 commits.append(item)
     return commits
+
+
+FIELD = "\x1f"
+RECORD = "\x1e"
+GIT_FORMAT = RECORD + FIELD.join(["%H", "%P", "%an", "%ae", "%cn", "%ce", "%B"])
+
+
+def commits_from_git(
+    base: str, head: str, cwd: str | None = None
+) -> list[dict[str, Any]]:
+    """Reads the commits of base..head from a repository, in the shape of the GitHub endpoint."""
+    try:
+        result = subprocess.run(
+            ["git", "log", "--reverse", f"--format={GIT_FORMAT}", f"{base}..{head}"],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (subprocess.CalledProcessError, OSError) as error:
+        raise InputError(
+            f"cannot read the commits of {base}..{head}: {error}"
+        ) from error
+    commits = []
+    for record in result.stdout.split(RECORD)[1:]:
+        sha, parents, author, author_mail, committer, committer_mail, message = (
+            record.split(FIELD, 6)
+        )
+        is_bot = author.endswith("[bot]") or author_mail.endswith(
+            "[bot]@users.noreply.github.com"
+        )
+        commits.append(
+            {
+                "sha": sha,
+                "parents": [{"sha": parent} for parent in parents.split()],
+                "author": {"type": "Bot", "login": author} if is_bot else None,
+                "commit": {
+                    "message": message.rstrip("\n"),
+                    "author": {"name": author, "email": author_mail},
+                    "committer": {"name": committer, "email": committer_mail},
+                },
+            }
+        )
+    return commits
+
+
+def read_inputs(paths: Sequence[str], stdin: IO[str]) -> list[dict[str, Any]]:
+    """Reads the commits from the files named, or from standard input when there are none."""
+    if not paths:
+        return read_commits([stdin])
+    streams = [open(path, encoding="utf-8") for path in paths]  # noqa: SIM115
+    try:
+        return read_commits(streams)
+    finally:
+        for stream in streams:
+            stream.close()
 
 
 def identities(commit: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -202,20 +266,17 @@ def main(
     environment = os.environ if env is None else env
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
-    streams: list[IO[str]] = []
     try:
-        if argv:
-            streams = [open(path, encoding="utf-8") for path in argv]  # noqa: SIM115
+        if argv and argv[0] == "--git":
+            if len(argv) != 3:
+                print("usage: check_dco.py --git BASE HEAD", file=err)
+                return 2
+            commits = commits_from_git(argv[1], argv[2])
         else:
-            streams = [sys.stdin if stdin is None else stdin]
-        commits = read_commits(streams)
+            commits = read_inputs(argv, sys.stdin if stdin is None else stdin)
     except (InputError, OSError) as error:
         print(str(error), file=err)
         return 2
-    finally:
-        if argv:
-            for stream in streams:
-                stream.close()
 
     outcomes = [judge(commit) for commit in commits]
     expected = environment.get("DCO_EXPECTED_COMMITS", "")

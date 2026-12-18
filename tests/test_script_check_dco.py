@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -216,6 +218,89 @@ class ReportTest(unittest.TestCase):
         err = io.StringIO()
         self.assertEqual(
             check_dco.main(["/nonexistent.json"], {}, None, io.StringIO(), err), 2
+        )
+
+
+class GitModeTest(unittest.TestCase):
+    """Real commits in a throwaway repository, read through --git BASE HEAD."""
+
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.repo = Path(holder.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", ADA[0])
+        self.git("config", "user.email", ADA[1])
+        self.git("config", "commit.gpgsign", "false")
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        self.base = self.git("rev-parse", "HEAD").strip()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.repo, check=True, capture_output=True, text=True
+        ).stdout
+
+    def check(self) -> Run:
+        out, err = io.StringIO(), io.StringIO()
+        original = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            status = check_dco.main(["--git", self.base, "HEAD"], {}, None, out, err)
+        finally:
+            os.chdir(original)
+        return Run(status, out.getvalue(), err.getvalue())
+
+    def test_commit_with_git_sign_off_passes(self) -> None:
+        self.git("commit", "-q", "--allow-empty", "-s", "-m", "fix: x")
+        self.assertEqual(self.check().status, 0)
+
+    def test_unsigned_commit_fails_and_names_it(self) -> None:
+        self.git("commit", "-q", "--allow-empty", "-m", "fix: x")
+        sha = self.git("rev-parse", "HEAD").strip()
+        result = self.check()
+        self.assertEqual(result.status, 1)
+        self.assertIn(f"`{sha}`: no sign-off trailer", result.out)
+
+    def test_only_the_range_is_read(self) -> None:
+        self.git("commit", "-q", "--allow-empty", "-s", "-m", "fix: x")
+        self.assertIn("1 commit(s) checked", self.check().out)
+
+    def test_merge_commit_is_skipped(self) -> None:
+        self.git("checkout", "-q", "-b", "side")
+        self.git("commit", "-q", "--allow-empty", "-s", "-m", "side")
+        self.git("checkout", "-q", "main")
+        self.git("commit", "-q", "--allow-empty", "-s", "-m", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge side", "side")
+        result = self.check()
+        self.assertEqual(result.status, 0)
+        self.assertIn("1 skipped", result.out)
+
+    def test_bot_author_is_skipped(self) -> None:
+        self.git(
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "chore(deps): bump",
+            "--author",
+            "renovate[bot] <1+renovate[bot]@users.noreply.github.com>",
+        )
+        result = self.check()
+        self.assertEqual(result.status, 0)
+        self.assertIn("1 skipped", result.out)
+
+    def test_empty_range_is_an_error(self) -> None:
+        result = self.check()
+        self.assertEqual(result.status, 2)
+        self.assertIn("no commits to check", result.err)
+
+    def test_unknown_revision_is_unusable_and_usage_is_checked(self) -> None:
+        err = io.StringIO()
+        self.assertEqual(
+            check_dco.main(["--git", "nope", "HEAD"], {}, None, io.StringIO(), err), 2
+        )
+        self.assertEqual(
+            check_dco.main(["--git", "x"], {}, None, io.StringIO(), err), 2
         )
 
 

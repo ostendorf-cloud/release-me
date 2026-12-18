@@ -70,6 +70,7 @@ tasks:
     deps:
       - check:action-test
       - check:actions-lint
+      - check:dco
       - check:dockerfile-lint
       - check:docs-build
       - check:docs-i18n
@@ -90,6 +91,7 @@ tasks:
       - check:license-spdx
       - check:markdown-lint
       - check:python-lint
+      - check:renovate-config
       - check:scripts-test
       - check:yaml-lint
 
@@ -111,6 +113,14 @@ tasks:
     desc: GitHub Actions workflow lint
     cmds:
       - actionlint
+
+  check:dco:
+    desc: Every commit of the range BASE..HEAD carries a DCO sign-off. Defaults to origin/main..HEAD
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+      HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - python scripts/check_dco.py --git "{{.BASE}}" "{{.HEAD}}"
 
   check:dockerfile-lint:
     desc: Containerfile lint
@@ -219,6 +229,11 @@ tasks:
     cmds:
       - ruff check .
       - ruff format --check .
+
+  check:renovate-config:
+    desc: renovate.json is valid JSON and its extends and patterns are well formed
+    cmds:
+      - python scripts/check_renovate_config.py
 
   check:yaml-lint:
     desc: YAML lint

@@ -107,6 +107,23 @@ jobs:
   # dependency graph of the repository is enabled: the action fails with
   # "Forbidden" without it.
 
+  # Every commit of the pull request carries a sign-off. The job reads the range from the checkout,
+  # so it needs the whole history and no token.
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:dco
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
   dockerfile-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -363,25 +380,18 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:image-build
 
-  # The one job that does not run its matching task. The license header check
-  # is maintained centrally in ostendorf-cloud/workflows, so CI calls that
-  # reusable workflow and "task check:license-headers" stays for local
-  # development, running the same tool with the same flags. AGENTS.md records
-  # the exception under "Deviations".
-  #
-  # license-type and addlicense-version are left unset. The reusable workflow
-  # then checks against "apache" with addlicense "1.2.0". Both already match
-  # what mise.toml pins and what Taskfile.yaml passes.
-  #
   # The file set is scripts/license_files.py, the one place that names it.
-  license:
-    uses: ostendorf-cloud/workflows/.github/workflows/reusable-license.yaml@v0
-    with:
-      copyright-holder: Simon Ostendorf
-      year: "2026"
-      find-commands: python3 scripts/license_files.py
+  license-headers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:license-headers
 
-  # Presence is not correctness: the license job accepts a header that names
+  # Presence is not correctness: the license-headers job accepts a header that names
   # another license. This job compares the SPDX identifier of every covered
   # file with the license LICENSE holds.
   license-spdx:
@@ -414,11 +424,15 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:python-lint
 
-  # Validates renovate.json the same way the license job validates the
-  # license header: a shared, centrally maintained reusable workflow, not a
-  # local task.
   renovate-config:
-    uses: ostendorf-cloud/workflows/.github/workflows/reusable-renovate-config.yaml@v0
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:renovate-config
 
   scripts-test:
     runs-on: ubuntu-latest
@@ -446,6 +460,42 @@ jobs:
   # them in the pull request that follows the ruleset change. "shell-lint" and
   # "shellcheck" report python-lint: no shell file is left in the repository. "vet" reports
   # go-lint: govet is part of the lint set.
+  license-legacy:
+    name: license / License headers
+    needs: [license-headers]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.license-headers.result }}
+
+  renovate-config-legacy:
+    name: renovate-config / Renovate configuration is valid
+    needs: [renovate-config]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.renovate-config.result }}
+
+  signoff:
+    name: signoff / Every commit carries a DCO sign-off
+    needs: [dco]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.dco.result }}
+
   actionlint:
     needs: [actions-lint]
     if: ${{ !cancelled() }}

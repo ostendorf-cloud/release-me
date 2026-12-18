@@ -132,19 +132,14 @@ excluded. A symlink to a source file is covered by neither check.
 
 ## Deviations
 
-- The `license` job in `.github/workflows/checks.yaml` calls
-  `ostendorf-cloud/workflows/.github/workflows/reusable-license.yaml` instead of
-  `task check:license-headers`, the one CI job that does not call its matching task. The check
-  is shared infrastructure now, maintained in one place for every repository in the
-  organisation. `task check:license-headers` stays for local development and runs the same
-  tool with the same flags over the same files, listed by `scripts/license_files.py`.
 - The jobs `action-run-release` and `action-run-source` run `uses: ./action` in dry-run mode, not a
   task: they test the action the way a consumer calls it.
-- The same holds for the `renovate-config` job, which calls the shared
-  `reusable-renovate-config.yaml`, and for the `signoff` job of `dco.yaml`.
-
-- `scripts/check_dco.py` and its test stay in this repository although
-  `.github/workflows/dco.yaml` only calls the shared `reusable-dco.yaml`. That reusable workflow
-  runs its own check from its own repository and reads no file of this one. The copy here serves
-  local runs and as a reference of the rule. `tests/test_script_check_dco.py` checks only the
-  behaviour of this copy, so a drift shows only in a comparison of the two on the same commits.
+- The jobs `license-legacy`, `renovate-config-legacy`, `signoff`, `analyze` and the other thin
+  jobs at the end of `checks.yaml` and `codeql.yaml` only report the result of the job that
+  replaced them, because the ruleset still requires their old names. They go when the ruleset
+  names the new jobs.
+- `check:renovate-config` reads `renovate.json` as JSON and compiles its patterns. It does not
+  know the schema of Renovate, because the npm package of Renovate fails the trust policy of
+  mise at the moment.
+- There is no Renovate workflow. Running Renovate needs a token secret and, for a rebase on
+  demand, `pull_request_target`, so Renovate runs outside this repository.
