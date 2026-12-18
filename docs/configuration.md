@@ -73,7 +73,7 @@ strategy and takes a plain patch instead, since it has no changes of its own to 
 The key is release-please's `versioning`, renamed because release-me's own
 [`versioning`](#versioning) already names how a family's versions relate. release-please's
 `service-pack` and `dependency-manifest` are Java specific; release-me carries over what each
-means for any repository, as [ADR 0002](adr/0002-versioning-strategy.md) records:
+means for any repository:
 
 - `service-pack` ships a maintenance release of the last version without moving it:
   `1.2.3-sp.1`, then `1.2.3-sp.2`, `N` counting up from the last `sp` tag of `1.2.3`, the
@@ -94,7 +94,9 @@ means for any repository, as [ADR 0002](adr/0002-versioning-strategy.md) records
   `update module <name> to v<new>`, which name no old version, by the new version's shape, as
   release-please does: `X.0.0` major, `X.Y.0` minor, anything else patch. The reason names the
   dependency, `2.0.0 (dependency react major update)`. The changelog entry keeps its own
-  type, so a hidden `chore` stays hidden.
+  type, so a hidden `chore` stays hidden. A repository whose dependency pull requests carry
+  another title shape gets ordinary bumps, with no error and no warning; only the reason of
+  `next` shows it.
 
 ### `bump-minor-pre-major`
 
@@ -794,6 +796,13 @@ See [release](commands.md#release) for what `true` changes, and
 setting needs: `publish.yaml`'s own webhook-triggered asset step for `false`, `release.yaml`
 attaching and publishing the release itself for `true`.
 
+With `true`, a release is invisible outside the repository's write access between tagging and
+the publish step, roughly one CI run, because a draft fires no webhook a second workflow could
+wait on. The key and the workflow have to agree: with `true` and no step that attaches and
+publishes, every release stays an unpublished draft. A rerun resumes a release that is still a
+draft instead of creating it again. `false` changes nothing for a repository without the
+immutable releases setting.
+
 ### `force-tag-creation`
 
 Creates the tag on the merge commit before the release, default `true`, the way release-me
@@ -804,7 +813,7 @@ published release, on publish for a draft from
 [`github-release-draft-until-assets-attach`](#github-release-draft-until-assets-attach). GitHub
 creates the tag on publish; release-me relies on this and GitHub does not document it. If the tag
 does not appear, `pr` reports the missing tag and waits instead of releasing the same version
-again, and [ADR 0001](adr/0001-draft-releases-until-assets-attach.md) records the caveat. The
+again. The
 run then reports `drafted <tag>, tagged on publish`. Until that publish the tag does not exist: a
 later step must not expect it, a rerun cannot tell a draft it tagged before, and the [major
 tag](#major-tag) already points at the merge commit. The draft is still found by its tag name, so
@@ -1047,7 +1056,8 @@ component's `path` or lies outside it is a configuration error.
 ### `workspaces`
 
 The package managers whose manifests link components to each other, default none. One key
-covers all three, and manifests only; [ADR 0003](adr/0003-workspaces.md) records why.
+covers all three, and manifests only: the three managers share one set of rules, and every
+updater keeps the rest of a file byte for byte, which a parser round trip would not.
 
 - `node`, an npm, pnpm or yarn workspace, read from each component's `<path>/package.json`;
 - `cargo`, a Cargo workspace, read from each component's `<path>/Cargo.toml`;
@@ -1104,7 +1114,10 @@ every other byte stays. A version given through a property, `${core.version}`, o
 `[1.0,2.0)`, stays as written and still releases the dependent. A module's own `<version>` is
 not moved by `workspaces`, only by its `files`.
 
-Lockfiles, `package-lock.json`, `pnpm-lock.yaml` or `Cargo.lock`, are not updated.
+Lockfiles, `package-lock.json`, `pnpm-lock.yaml` or `Cargo.lock`, are not updated: they record
+resolved versions for the whole dependency graph, so list one under `files` with the `npm-lock`,
+`cargo-lock` or `gemfile-lock` updater to bump the entry a release owns. A manager release-me
+does not name, Bundler among them, has no link: release such dependents by hand.
 
 A dependent releases together with its dependency, so `workspaces` needs `components` and
 one release pull request for all of them, `release-pull-request: shared` or

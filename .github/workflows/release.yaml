@@ -72,7 +72,7 @@ jobs:
       # webhook-triggered workflow would never run. A repository that
       # leaves the key off instead publishes immediately and attaches
       # assets the old way, through publish.yaml's own webhook-triggered
-      # job. See docs/adr/0001-draft-releases-until-assets-attach.md.
+      # job. See docs/configuration.md#github-release-draft-until-assets-attach.
       - name: Build, attach and publish the assets for every tag just released
         if: steps.release-me.outputs.tags != ''
         env:
