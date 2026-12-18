@@ -1,0 +1,135 @@
+{
+  "app": {
+    "name": "release-me"
+  },
+  "a11y": {
+    "skip": "Zum Inhalt springen"
+  },
+  "preferences": {
+    "languageCurrent": "Sprache: {name}",
+    "theme": "Design",
+    "themeCurrent": "Design: {name}"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Hell",
+    "dark": "Dunkel"
+  },
+  "meta": {
+    "title": "release-me: Releases aus deiner Commit-Historie",
+    "description": "release-me liest die Commit-Historie seit dem letzten Tag, schreibt den Changelog, nimmt die nächste Version aus Conventional Commits und öffnet einen Release-Pull-Request. GitHub und GitLab. Apache-2.0."
+  },
+  "nav": {
+    "label": "Hauptnavigation",
+    "home": "release-me, zum Anfang der Seite",
+    "docs": "Dokumentation",
+    "repository": "Quell-Repository auf GitHub"
+  },
+  "hero": {
+    "title": "Veröffentlicht ein Repository aus seiner Commit-Historie",
+    "lead": "release-me schreibt einen Changelog-Eintrag pro Pull-Request und nimmt die nächste Version aus Conventional Commits. Es öffnet einen Release-Pull-Request und legt beim Merge den Tag und das Release an.",
+    "start": "Erstelle dein erstes Release",
+    "source": "Quelltext ansehen",
+    "note": "Apache-2.0. Läuft auf GitHub und GitLab, auch selbst gehostet.",
+    "windowTitle": "Eine kleine release-me.yaml und die Befehle, die sie prüfen",
+    "configTitle": "release-me.yaml",
+    "terminalTitle": "Terminal",
+    "pictureAlt": "Eine kleine release-me.yaml neben den Befehlen, die release-me installieren, die Einrichtung prüfen und die nächste Version ausgeben"
+  },
+  "features": {
+    "eyebrow": "Was es kann",
+    "title": "Von Commits zum Release",
+    "intro": "Die Dokumentation beschreibt jeden dieser Punkte ausführlich.",
+    "changelog": {
+      "title": "Ein Eintrag pro Pull-Request",
+      "text": "Der Changelog liest die Historie seit dem letzten Tag in einem von vier Modi: first-parent, squash, all oder nested."
+    },
+    "version": {
+      "title": "Versionen aus Conventional Commits",
+      "text": "Die Typen der Einträge bestimmen die nächste Version. Ein Label am Release-Pull-Request macht einen Lauf zum Pre-Release."
+    },
+    "pullRequest": {
+      "title": "Ein Release-Pull-Request",
+      "text": "Ein Pull-Request pro Komponente oder einer für alle zusammen. Er enthält den Changelog und erhöht die Version in den Dateien, die du angibst. Beim Merge legt release-me den Tag und das Release an."
+    },
+    "forges": {
+      "title": "GitHub und GitLab",
+      "text": "Dieselben Befehle und dieselbe Konfiguration funktionieren auf beiden, auch selbst gehostet. Eine GitHub Action, eine GitLab-Job-Vorlage und ein Container-Image führen es in der CI aus."
+    },
+    "dryRun": {
+      "title": "Ansehen, bevor es schreibt",
+      "text": "Die Befehle, die schreiben, kennen einen Trockenlauf. Er gibt aus, was sich ändern würde, und schreibt nichts, nicht einmal einen Branch."
+    },
+    "signed": {
+      "title": "Signierte Releases",
+      "text": "Die Release-Workflows signieren das Image und die Prüfsummendatei mit schlüssellosen cosign-Signaturen. Das Image trägt eine SBOM und eine Provenance-Attestierung, die Archive eine Build-Provenance-Attestierung."
+    },
+    "migrate": {
+      "title": "Von release-please kommend",
+      "text": "Ein Befehl übersetzt ein release-please-Setup in eine release-me.yaml und schreibt selbst nichts."
+    },
+    "skills": {
+      "title": "Skills für Coding-Agenten",
+      "text": "Zwei Skills richten release-me in einem Repository ein oder stellen ein Repository von release-please um."
+    },
+    "link": "Ein Release prüfen"
+  },
+  "how": {
+    "eyebrow": "So funktioniert es",
+    "title": "Vier Schritte zum Release",
+    "intro": "In der CI erledigt release-me run die ersten drei Schritte bei jedem Push auf den Default-Branch. Nach dem Merge des Pull-Requests folgt der vierte.",
+    "step1": {
+      "title": "Historie lesen",
+      "text": "release-me liest die Commits seit dem letzten Tag und macht daraus Changelog-Einträge."
+    },
+    "step2": {
+      "title": "Version wählen",
+      "text": "Die Typen der Einträge ergeben die nächste Version."
+    },
+    "step3": {
+      "title": "Pull-Request öffnen",
+      "text": "Er enthält den Changelog und die neue Version in den Dateien, die du angibst. Jeder Push aktualisiert ihn."
+    },
+    "step4": {
+      "title": "Mergen und veröffentlichen",
+      "text": "Beim Merge legt release-me den Tag und das Release an."
+    }
+  },
+  "use": {
+    "eyebrow": "Einsatz",
+    "title": "Ein Release-Job in deiner CI",
+    "intro": "Die GitHub Action lädt das Release-Binary herunter, prüft seine Prüfsumme und führt release-me aus. Pinne sie auf den Commit eines Releases.",
+    "windowTitle": "Ein Job für GitHub Actions",
+    "github": "Releases mit GitHub Actions",
+    "gitlab": "Releases mit GitLab",
+    "install": "release-me installieren",
+    "migrate": "Von release-please umstellen"
+  },
+  "license": {
+    "eyebrow": "Lizenz",
+    "title": "Open Source unter Apache-2.0",
+    "text": "Nutze es, ändere es und liefere es in deinen eigenen Werkzeugen aus. Der Quelltext, die Prüfungen und die Release-Workflows liegen im Repository.",
+    "reportTitle": "Eine Sicherheitslücke melden",
+    "reportText": "Nutze die private Schwachstellenmeldung des Repositorys auf GitHub oder schreibe an security{'@'}ostendorf.cloud. Eröffne bitte kein öffentliches Issue.",
+    "reportPrivate": "Auf GitHub melden",
+    "reportLink": "E-Mail senden",
+    "sourceLink": "Quelltext ansehen"
+  },
+  "footer": {
+    "label": "Fußbereich",
+    "license": "Open Source unter der Apache License 2.0.",
+    "docs": "Dokumentation",
+    "verify": "Ein Release prüfen",
+    "github": "GitHub",
+    "licenseLink": "Lizenz",
+    "legalLabel": "Rechtliches",
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "newTab": "(öffnet in einem neuen Tab)"
+  },
+  "error": {
+    "title": "Diese Seite gibt es nicht",
+    "text": "Die Adresse stimmt nicht oder die Seite ist umgezogen.",
+    "home": "Zur Startseite"
+  }
+}
