@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-const testToken = "ghs_Zk3Qm9vT2pLx7WnB4dRf8YcH1aJ6sUe0"
+const testToken = "fixture-token-Zk3Qm9vT2pLx7WnB4dRf8YcH1aJ6sUe0"
 
 // newTokenOnlyRemote serves a bare repository over smart HTTP, the way a
 // forge does, and answers 401 to every request that does not carry the
@@ -128,7 +128,7 @@ func TestPersistedCheckoutCredentialDoesNotBreakTheToken(t *testing.T) {
 
 	// What actions/checkout writes with persist-credentials: true, here
 	// with a different token than the one release-me gets.
-	stale := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:ghs_stale"))
+	stale := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:fixture-stale"))
 	runGit(t, dir, "config", "http."+strings.TrimSuffix(url, "/repo.git")+"/.extraheader", stale)
 
 	ctx := withGitAuth(t.Context(), tokenCtx(t, url, testToken))
@@ -147,7 +147,7 @@ func TestTokenDoesNotLeakIntoErrors(t *testing.T) {
 
 	// A wrong token is rejected by the forge: every error git gives back
 	// must still be free of the token, its encoded form and the URL.
-	secret := "ghs_NeverShownAnywhere0123456789abcd"
+	secret := "fixture-secret-NeverShownAnywhere0123456789abcd"
 	ctx := withGitAuth(t.Context(), tokenCtx(t, url, secret))
 	t.Setenv("GIT_TRACE_CURL", "0")
 
