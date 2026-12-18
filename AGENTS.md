@@ -137,5 +137,9 @@ excluded. A symlink to a source file is covered by neither check.
 - `check:renovate-config` reads `renovate.json` as JSON and compiles its patterns. It does not
   know the schema of Renovate, because the npm package of Renovate fails the trust policy of
   mise at the moment.
+- The image is not `FROM scratch`. `release-me run` starts the git program for the history walk,
+  the release branch and the push, and `docker run ... run` is the documented use of the image.
+  The final stage is `alpine` with `git` and `ca-certificates`, pinned by digest, running as
+  user 65532.
 - There is no Renovate workflow. Running Renovate needs a token secret and, for a rebase on
   demand, `pull_request_target`, so Renovate runs outside this repository.

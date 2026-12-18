@@ -12,9 +12,20 @@ COPY internal/ internal/
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /release-me ./cmd/release-me
 
-# The program is static. distroless static is scratch plus the CA certificates,
-# the time zone data and the user 65532, which is all it needs at runtime.
-FROM gcr.io/distroless/static@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+# The program is static, but it runs git for the history walk, the release branch
+# and the push, so the image cannot be FROM scratch. Alpine is the smallest base
+# that has git. AGENTS.md records the deviation. The digest is the one the GitLab
+# job template uses.
+FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+
+# git and the CA certificates for the HTTPS push. The user 65532 needs an entry in
+# the passwd file, because git looks the current user up. The packages follow the
+# alpine release the digest above pins, and a version pin here would break the
+# build when alpine replaces a package.
+# hadolint ignore=DL3018
+RUN apk add --no-cache git ca-certificates \
+    && addgroup -g 65532 -S release-me \
+    && adduser -S -u 65532 -G release-me -h /home/release-me release-me
 
 ARG VERSION=dev
 ARG REVISION=unknown
