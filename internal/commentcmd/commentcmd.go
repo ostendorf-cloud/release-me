@@ -14,11 +14,12 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/ostendorf-cloud/release-me/internal/version"
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	extast "github.com/yuin/goldmark/v2/extension/ast"
 	"github.com/yuin/goldmark/v2/parser"
+
+	"github.com/ostendorf-cloud/release-me/internal/version"
 )
 
 // Kind names a recognized comment command word.

@@ -2,7 +2,6 @@ version: "3"
 
 vars:
   BIN: bin/release-me
-  COVERPROFILE: coverage.out
   # The container engine of the image check. Override it from the environment, for example ENGINE=podman.
   ENGINE: '{{.ENGINE | default "docker"}}'
 
@@ -43,7 +42,6 @@ tasks:
       - check:go-fmt
       - check:go-lint
       - check:go-test
-      - check:go-vet
       - check:go-vuln
       - check:gitleaks
       - check:goreleaser
@@ -97,18 +95,9 @@ tasks:
       - golangci-lint run
 
   check:go-test:
-    desc: Go tests with the race detector and a coverage profile
+    desc: Go tests with the race detector, each test run twice, with the coverage of each package
     cmds:
-      # "go test" prints one "coverage: NN.N% of statements" line per
-      # package as it goes, the per-package summary; "go tool cover"
-      # adds the total over every package from the profile.
-      - go test -race -count=1 -coverprofile={{.COVERPROFILE}} ./...
-      - go tool cover -func={{.COVERPROFILE}} | tail -n 1
-
-  check:go-vet:
-    desc: Go vet
-    cmds:
-      - go vet ./...
+      - go test -race -count=2 -cover ./...
 
   check:go-vuln:
     desc: Known vulnerabilities in the module's dependencies and the toolchain

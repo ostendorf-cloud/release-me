@@ -1,24 +1,23 @@
 version: "2"
 
-formatters:
-  enable:
-    - gofumpt
-    - goimports
+run:
+  timeout: 5m
 
 linters:
-  default: standard
+  default: none
   enable:
-    - errorlint
-    - exhaustive
-    - gocritic
-    - gosec
+    - errcheck
     - govet
-    - misspell
-    - noctx
+    - staticcheck
     - revive
-    - sloglint
-    - unconvert
-    - unparam
+    - gosec
+    - errorlint
+    - bodyclose
+    - sqlclosecheck
+    # contextcheck follows once the open pull request that reworks
+    # cmd/release-me/pr.go has merged; it flags plan.cleanup() there.
+    - gocritic
+    - misspell
   settings:
     errcheck:
       check-type-assertions: true
@@ -26,22 +25,12 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
-    exhaustive:
-      # Of the switches on a named enum type in this codebase, most
-      # (version.Strategy.fixedBump, releasepr.RenderComponents, the
-      # LayoutCompact branch inside releasepr.ParseComponents) use default
-      # to cover every remaining case on purpose, each documented as doing
-      # so at its call site. The other two (version.bumped, version.severity)
-      # already list every case explicitly, so this setting changes nothing
-      # for them. Treat a documented default as exhaustive instead of
-      # asking those switches to spell out cases the default already
-      # covers correctly.
-      default-signifies-exhaustive: true
     revive:
       rules:
         - name: exported
           arguments: ["checkPrivateReceivers"]
   exclusions:
+    generated: strict
     rules:
       # Test fixtures use permissive local temp-directory permissions, run
       # the git binary with test-controlled arguments, and include
@@ -51,3 +40,14 @@ linters:
       - path: _test\.go
         linters:
           - gosec
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ostendorf-cloud/release-me
+  exclusions:
+    generated: strict

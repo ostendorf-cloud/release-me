@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	gogithub "github.com/google/go-github/v93/github"
+
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 )
 
