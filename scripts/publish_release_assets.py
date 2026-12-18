@@ -1,0 +1,149 @@
+# Copyright 2026 Simon Ostendorf
+# SPDX-License-Identifier: Apache-2.0
+"""Builds and attaches the release assets, then publishes the draft release.
+
+For each tag in TAGS it builds the archives and checksums goreleaser already
+produces for this project, attaches them to the draft release release-me created
+for the tag, and publishes it.
+
+goreleaser never touches the GitHub release here (--skip=publish): its own lookup
+of an existing release by tag cannot see a draft ("get a release by tag name"
+excludes drafts). Every change to the release goes through gh instead: "gh release
+upload" attaches the assets and "gh release edit --draft=false" publishes. See
+docs/configuration.md#github-release-draft-until-assets-attach.
+
+TAGS is the "tags" output of release-me in release.yaml: one tag per line, empty
+when nothing was released in this run.
+
+Every tag is built in a dedicated git worktree, never by detaching the job's own
+checkout: a locked family can tag more than one component from more than one merge
+commit in one run, so each tag needs its own exact build, and detaching the
+checkout would rewrite this very script under the running process. The worktree is
+removed on every exit path.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+Run = Callable[..., "subprocess.CompletedProcess[str]"]
+
+
+class PublishError(Exception):
+    """A step failed. The message says which."""
+
+
+def run(
+    args: Sequence[str],
+    *,
+    cwd: str | None = None,
+    env: Mapping[str, str] | None = None,
+    capture: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        list(args),
+        cwd=cwd,
+        env=None if env is None else {**os.environ, **env},
+        check=True,
+        text=True,
+        capture_output=capture,
+    )
+
+
+def read_draft_state(tag: str, runner: Run) -> bool:
+    """True for a draft, False for a published release. Anything else is an error."""
+    try:
+        result = runner(
+            ["gh", "release", "view", tag, "--json", "isDraft", "--jq", ".isDraft"],
+            capture=True,
+        )
+    except subprocess.CalledProcessError as error:
+        raise PublishError(f"cannot read the release for {tag}") from error
+    value = result.stdout.strip()
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise PublishError(f"unexpected isDraft value for {tag}: {value}")
+
+
+def build_and_publish(tag: str, directory: str, runner: Run) -> None:
+    """Builds in a worktree of the tag, attaches the assets and publishes."""
+    runner(["git", "worktree", "add", "--quiet", "--detach", directory, tag])
+    print(f"building archives for {tag}")
+    runner(
+        ["goreleaser", "release", "--clean", "--skip=announce,validate,publish"],
+        cwd=directory,
+        env={"GORELEASER_CURRENT_TAG": tag},
+    )
+    dist = Path(directory) / "dist"
+    assets = sorted(dist.glob("*.tar.gz")) + sorted(dist.glob("*checksums.txt"))
+    if not assets:
+        raise PublishError(
+            f"goreleaser produced no archive or checksums file for {tag}"
+        )
+    print(f"attaching assets to the draft release {tag}")
+    runner(
+        [
+            "gh",
+            "release",
+            "upload",
+            tag,
+            *[str(asset) for asset in assets],
+            "--clobber",
+        ],
+        cwd=directory,
+    )
+    print(f"publishing {tag}")
+    runner(["gh", "release", "edit", tag, "--draft=false"], cwd=directory)
+
+
+def publish_all(tags: str, runner: Run = run) -> None:
+    lines = [line for line in tags.split("\n") if line.strip()]
+    if not lines:
+        print("nothing released, nothing to attach")
+        return
+    runner(["git", "fetch", "origin", "--tags", "--force"])
+    for tag in lines:
+        if not read_draft_state(tag, runner):
+            print(f"{tag} is already published, assets must already be attached")
+            continue
+        print(f"building {tag} in its own worktree")
+        directory = tempfile.mkdtemp(prefix="publish-release-assets.")
+        try:
+            build_and_publish(tag, directory, runner)
+        finally:
+            try:
+                runner(["git", "worktree", "remove", "--force", directory])
+            except (subprocess.CalledProcessError, OSError):
+                pass
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
+    if argv:
+        print("usage: publish_release_assets.py (reads TAGS)", file=sys.stderr)
+        return 2
+    environment = os.environ if env is None else env
+    try:
+        publish_all(environment.get("TAGS", ""))
+    except PublishError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as error:
+        print(
+            f"{' '.join(map(str, error.cmd[:3]))} failed with status {error.returncode}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

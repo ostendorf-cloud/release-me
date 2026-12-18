@@ -15,12 +15,11 @@ name: dco
 # code the app's installation token.
 #
 # The reusable workflow checks out its own repository at the commit the
-# caller resolved and runs its own copy of scripts/check-dco.sh. It reads
-# no file of this repository. This repository keeps its copy and
-# scripts/check-dco_test.sh for local runs and as a parity reference. Both
-# copies are byte-identical today. The test checks only the behaviour of
-# this copy, so a drift shows only in a comparison of the two files, for
-# example of their "git hash-object" values.
+# caller resolved and runs its own check. It reads no file of this
+# repository. This repository keeps scripts/check_dco.py and
+# tests/test_script_check_dco.py for local runs and as a reference of the rule. The
+# test checks only the behaviour of this copy, so a drift from the shared
+# check shows only in a comparison of their results on the same commits.
 on:
   pull_request:
 

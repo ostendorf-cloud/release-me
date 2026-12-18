@@ -816,7 +816,7 @@ refused when release-me.yaml loads, at the top level and for every component it 
 the tag is left to a release that is never created, so nothing would ever create it.
 
 Keep `force-tag-creation: true` when using this repository's
-`scripts/publish-release-assets.sh` with `github-release-draft-until-assets-attach`: the script
+`scripts/publish_release_assets.py` with `github-release-draft-until-assets-attach`: the script
 checks out the tag and GoReleaser resolves it before publishing, so both need an existing git ref.
 A workflow that defers the tag must build from the release's `targetCommitish` instead of
 checking out the tag, and use tooling that can build without that tag ref.

@@ -79,7 +79,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           TAGS: ${{ steps.release-me.outputs.tags }}
-        run: ./scripts/publish-release-assets.sh
+        run: python3 scripts/publish_release_assets.py
 
   comment:
     runs-on: ubuntu-latest
