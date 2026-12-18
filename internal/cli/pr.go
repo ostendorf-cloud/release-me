@@ -1451,7 +1451,7 @@ func executableAt(ctx context.Context, dir, path string) (bool, error) {
 }
 
 // cleanup removes the temporary worktree. It is safe to call more than
-// once. It runs even when ctx is already cancelled, since the worktree
+// once. It runs even when ctx is already canceled, since the worktree
 // has to go either way.
 func (p *releasePlan) cleanup(ctx context.Context) {
 	if p.cleanedUp {

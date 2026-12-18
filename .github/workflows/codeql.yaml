@@ -78,7 +78,7 @@ jobs:
   analyze:
     name: analyze / Analyze go with CodeQL
     needs: [analyze-go]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() }}  # spelling-ok: function of GitHub Actions
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

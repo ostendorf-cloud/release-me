@@ -3,7 +3,7 @@
 
 // Package config loads release-me.yaml. The Config struct below is the list
 // of keys it accepts, in the canonical order AGENTS.md records; each key's
-// behaviour is documented in docs/04.reference/1.configuration.md.
+// behavior is documented in docs/04.reference/1.configuration.md.
 package config
 
 import (
@@ -133,7 +133,7 @@ const (
 	// section shifted one heading level down below it. The default.
 	LayoutHeadings ReleasePullRequestLayout = "headings"
 	// LayoutDetails renders one collapsed "<details>" block per component,
-	// summarised "<name> vX.Y.Z", the way release-please does.
+	// summarized "<name> vX.Y.Z", the way release-please does.
 	LayoutDetails ReleasePullRequestLayout = "details"
 	// LayoutCompact renders "#### <name>" per component, its changelog
 	// section at the levels its CHANGELOG.md carries: the layout before the

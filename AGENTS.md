@@ -57,7 +57,7 @@ task run -- next     # run the CLI from source
 - Nothing in the core writes to the repository. Updaters return the new content, the command
   layer writes it.
 - Tests: table driven, a fake forge, generated git repositories in a temporary directory, no
-  network. Test names state the behaviour. Fixtures look like real data.
+  network. Test names state the behavior. Fixtures look like real data.
 - Errors wrap with `%w` and name the component and the pull request where one is involved.
 - Logging through `log/slog`, configured in `main`, quiet by default, `--verbose` for debug.
 - Secrets never reach a log line or an error message. The token is read from the environment.
@@ -89,7 +89,7 @@ Two checks enforce it, and neither replaces the other:
   the year. It cannot catch a `LICENSE` that is itself wrong, or a license text edited below
   its opening lines.
 
-The script recognises three `LICENSE` texts. Any other text exits 2.
+The script recognizes three `LICENSE` texts. Any other text exits 2.
 
 - Apache-2.0: opens with `Apache License` and `Version 2.0, January 2004`.
 - Elastic-2.0: opens with `Elastic License 2.0`.

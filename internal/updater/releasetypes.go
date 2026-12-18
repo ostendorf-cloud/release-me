@@ -57,7 +57,7 @@ func replaceAllGroup(content string, pattern *regexp.Regexp, version string) (st
 const quotedValue = `("[^"]*"|'[^']*')`
 
 // quotedScanValue matches a double quoted string and singleQuotedScanValue
-// a single quoted one, backslash escapes honoured in both. They are the
+// a single quoted one, backslash escapes honored in both. They are the
 // values the Elixir and Bazel scanners hand off to: those find the keyword
 // themselves, skipping escapes as they go, so the pattern that reads the
 // value off has to skip them the same way.

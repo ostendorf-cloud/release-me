@@ -92,7 +92,7 @@ func TestForgeTokenEnv(t *testing.T) {
 			want:       "CUSTOM_TOKEN",
 		},
 		{
-			name:       "a gitlab forge with an explicit GITHUB_TOKEN honours it",
+			name:       "a gitlab forge with an explicit GITHUB_TOKEN honors it",
 			forgeName:  "gitlab",
 			configured: config.DefaultTokenEnv,
 			explicit:   true,

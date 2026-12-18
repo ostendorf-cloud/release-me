@@ -173,7 +173,7 @@ class KeepTokenOnOrigin(urllib.request.HTTPRedirectHandler):
 def build_opener(env: Mapping[str, str]) -> urllib.request.OpenerDirector:
     """An opener that follows redirects without leaking the token.
 
-    It honours the proxy variables urllib reads, and ALL_PROXY for the schemes
+    It honors the proxy variables urllib reads, and ALL_PROXY for the schemes
     that have no variable of their own, as curl does.
     """
     proxies = urllib.request.getproxies()

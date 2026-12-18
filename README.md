@@ -11,7 +11,7 @@
 **Releases a repository from its commit history: changelog, next version, release pull request, tag and release**
 
 [![Release](https://img.shields.io/github/v/release/ostendorf-cloud/release-me?style=flat-square&labelColor=24292f&color=00656e)](https://github.com/ostendorf-cloud/release-me/releases)
-[![Licence](https://img.shields.io/badge/licence-Apache--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/release-me/checks.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/release-me/actions/workflows/checks.yaml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/release-me?label=OpenSSF%20Scorecard&style=flat-square&labelColor=24292f)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/release-me)
 
@@ -50,6 +50,6 @@ task check   # every check, in parallel
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change. `task dev:docs` serves the documentation with reload.
 
-## 📄 Licence
+## 📄 License
 
 [Apache License 2.0](LICENSE).

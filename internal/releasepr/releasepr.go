@@ -55,7 +55,7 @@ type Guide struct {
 // changelog for the version collapsed inside a <details> block. tag is the
 // tag merging this pull request creates, and guide.Labels names the
 // repository's configured label values, so the guide always matches what merging and
-// labelling actually do. Nothing reads the body back by the guide: every
+// labeling actually do. Nothing reads the body back by the guide: every
 // Extract function, ParseComponents and ReleaseBody read a body the same
 // with the guide or without it.
 func Body(version, tag string, guide Guide, notes, versionOverride, changelogSection string) string {
@@ -121,7 +121,7 @@ func render(headline, tag string, guide Guide, perComponentVersion bool, notes, 
 
 // guideBlock renders the collapsed "How this release works" section: one
 // line each for the merge, the notes block, the pre-release labels, the
-// override block and the push behaviour. The pre-release line names only
+// override block and the push behavior. The pre-release line names only
 // the enabled types and is left out when every type is turned off. The
 // override line asks for one "<component> X.Y.Z" line per component when
 // perComponentVersion is true.

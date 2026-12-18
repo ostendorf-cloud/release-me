@@ -95,7 +95,7 @@ func resolveForgeName(ctx context.Context, dir, configured string) (name, reason
 // when release-me.yaml leaves token-env out, the GitHub oriented default
 // config.DefaultTokenEnv: a gitlab forge then reads
 // forgegitlab.DefaultTokenEnv instead. A token-env the file names, even one
-// equal to config.DefaultTokenEnv, is explicit and always honoured.
+// equal to config.DefaultTokenEnv, is explicit and always honored.
 func forgeTokenEnv(forgeName, configured string, explicit bool) string {
 	if forgeName == "gitlab" && !explicit && configured == config.DefaultTokenEnv {
 		return forgegitlab.DefaultTokenEnv
