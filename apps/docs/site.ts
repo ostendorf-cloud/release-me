@@ -1,3 +1,13 @@
-// The public address of the documentation site. Canonical links, hreflang and the pages of the
-// sitemap carry it. A build without the variable takes the public address.
-export const siteUrl = process.env.RELEASE_ME_DOCS_URL || 'https://docs.release-me.dev'
+// The public address of the documentation site, with its path. Canonical links, hreflang and the
+// pages of the sitemap carry it. The image is built once with a placeholder of the file server,
+// which writes the real origin and path when the container starts. A build without the variable
+// takes a neutral address that no page links to.
+//
+// The sitemap module adds the base path of the site (NUXT_APP_BASE_URL) to this address, and the
+// canonical links do not, so the build writes the path twice into the sitemap. The file server
+// folds a doubled base path into one.
+export const siteUrl = process.env.DOCS_SITE_URL || 'https://docs.example.com'
+
+// The languages of the site. The first is the default language, which has no prefix in its address.
+// app.config.ts names the same two in duxt.locales.
+export const siteLocales = ['en-US', 'de-DE'] as const
