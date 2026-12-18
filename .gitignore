@@ -1,7 +1,87 @@
+# region gitignore-sync
+# stacks: core, agents, git, go, mise, dotenv, macos
+# ─────────────────────────────────────────
+
+# region core@v1
+.DS_Store
+# endregion
+
+# region agents@v4
+.claude/settings.local.json
+.claude/worktrees/
+.codex/config.toml
+# endregion
+
+# region git@v1
+*.orig
+*.rej
+*.BACKUP.*
+*.BASE.*
+*.LOCAL.*
+*.REMOTE.*
+*_BACKUP_*.txt
+*_BASE_*.txt
+*_LOCAL_*.txt
+*_REMOTE_*.txt
+# endregion
+
+# region go@v1
+*.exe
+*.test
+*.out
+*.prof
+# endregion
+
+# region mise@v1
+.mise.*.local.toml
+.mise.local.toml
+mise.*.local.toml
+mise.local.toml
+**/.mise/*.local.toml
+**/mise/*.local.toml
+**/mise/conf.d/*.local.toml
+mise.local.lock
+mise.*.local.lock
+# endregion
+
+# region dotenv@v1
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.testing
+# endregion
+
+# region macos@v1
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.DocumentRevisions-V100
+.fseventsd
+.TemporaryItems
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+*.icloud
+# endregion
+
+# endregion
+
+# Build output of the CLI and of goreleaser. The Go stack covers coverage.out through *.out.
 bin/
 dist/
-coverage.out
-.DS_Store
+
+# Local state of agent sessions that no stack covers.
 .worktrees/
-.claude/worktrees/
 .claude/.cc-writes/
+
+# Secrets that no stack covers.
+*.pem
+*.key
+.tmp/

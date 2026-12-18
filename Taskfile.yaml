@@ -27,6 +27,11 @@ tasks:
     cmds:
       - go run ./cmd/release-me {{.CLI_ARGS}}
 
+  gitignore:sync:
+    desc: Bring the managed region of .gitignore up to the newest template versions
+    cmds:
+      - gitignore-sync sync
+
   fmt:
     desc: Format Go code
     cmds:
@@ -43,6 +48,7 @@ tasks:
       - check:go-lint
       - check:go-test
       - check:go-vuln
+      - check:gitignore
       - check:gitleaks
       - check:goreleaser
       - check:image-build
@@ -73,6 +79,11 @@ tasks:
     desc: Containerfile lint
     cmds:
       - hadolint build/release-me/Containerfile
+
+  check:gitignore:
+    desc: Fails when .gitignore is out of sync with the stacks of its managed region
+    cmds:
+      - gitignore-sync check
 
   check:gitleaks:
     desc: Secret scan over the git history
