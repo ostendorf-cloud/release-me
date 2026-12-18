@@ -83,11 +83,10 @@ recent one with `git commit --amend --signoff`, or several with
 
 ```sh
 task setup   # mise install, the pinned toolchain
-task check   # every check this repository runs in CI, one after another
+task check   # every check this repository runs in CI, in parallel
 ```
 
-`task --list` shows the individual targets, `lint:*`, `test:*` and `build`, if you want to
-run just one.
+`task --list` shows the individual checks, `check:<name>`, if you want to run just one.
 
 ## Design decisions
 

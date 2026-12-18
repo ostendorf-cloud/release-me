@@ -682,11 +682,18 @@ func changelogVersion(tag string) string {
 	return strings.TrimPrefix(tag, "v")
 }
 
+// reply is what a caller keeps of a response once its body is read and
+// closed: the status code and the headers.
+type reply struct {
+	StatusCode int
+	Header     http.Header
+}
+
 // do sends one GitLab API request and decodes a JSON response into out when
-// the status is 2xx. The returned response is non-nil even when err is set,
+// the status is 2xx. The returned reply is non-nil even when err is set,
 // so a caller can inspect its status code for a status-specific mapping;
 // the token never reaches the returned error.
-func (f *Forge) do(ctx context.Context, method, path string, body, out any) (*http.Response, error) {
+func (f *Forge) do(ctx context.Context, method, path string, body, out any) (*reply, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -712,19 +719,20 @@ func (f *Forge) do(ctx context.Context, method, path string, body, out any) (*ht
 		return nil, fmt.Errorf("gitlab: request to %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	rep := &reply{StatusCode: resp.StatusCode, Header: resp.Header}
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return resp, fmt.Errorf("gitlab: read response from %s: %w", path, err)
+		return rep, fmt.Errorf("gitlab: read response from %s: %w", path, err)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp, fmt.Errorf("gitlab: %s %s: status %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
+		return rep, fmt.Errorf("gitlab: %s %s: status %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return resp, fmt.Errorf("gitlab: decode response from %s: %w", path, err)
+			return rep, fmt.Errorf("gitlab: decode response from %s: %w", path, err)
 		}
 	}
-	return resp, nil
+	return rep, nil
 }
