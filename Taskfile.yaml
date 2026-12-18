@@ -146,8 +146,8 @@ tasks:
       - pnpm --filter @release-me/docs exec node scripts/check-links.ts
 
   check:docs-test:
-    desc: Tests of the checks of the documentation app
-    deps: [install:docs]
+    desc: Tests of the documentation app, among them the robots.txt of the build
+    deps: [build:docs]
     cmds:
       - pnpm --filter @release-me/docs exec node --test tests/*.test.ts
 

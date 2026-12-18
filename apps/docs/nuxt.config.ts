@@ -29,6 +29,11 @@ export default defineNuxtConfig({
     port: 3100,
   },
 
+  // The robots module refuses to write a robots.txt when the site has a base path, and logs an
+  // error for it. It is switched off for the file, because the route below writes the file itself
+  // at build time. The meta tags of the module stay.
+  robots: { robotsTxt: false },
+
   // The robots module answers /robots.txt at run time only. The image has no server, so the build
   // writes the file (server/routes/robots.txt.ts). It names the sitemap of the site.
   nitro: { prerender: { routes: ['/robots.txt'] } },
