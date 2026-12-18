@@ -132,6 +132,7 @@ ISE_STEMS = (
     ("normalis", "normaliz"),
     ("initialis", "initializ"),
     ("serialis", "serializ"),
+    ("deserialis", "deserializ"),
     ("customis", "customiz"),
     ("authoris", "authoriz"),
     ("synchronis", "synchroniz"),
