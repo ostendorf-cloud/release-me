@@ -75,6 +75,8 @@ COMMENT_CLOSINGS = ("-->", "*/", "}}")
 JSON_KEY = re.compile(r'\s*"[^"]*"\s*:')
 # The key in a call such as t('catalogue.title'): an i18n key is an interface.
 I18N_KEY = re.compile(r"""\$?\b(?:t|te|tm|rt)\(\s*(['"`])[\w.\-]*\1""")
+# A function of the expressions of GitHub Actions: a third party name.
+ACTIONS_FUNCTION = re.compile(r"\bcancelled\(\)")
 WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
 # Suffix pairs (British, American) that follow a stem.
@@ -351,6 +353,7 @@ def find_in_line(line: str) -> list[tuple[int, str, str]]:
     if MARKER.search(line) and not marker_without_reason(line):
         return []
     line = I18N_KEY.sub(lambda match: " " * len(match.group(0)), line)
+    line = ACTIONS_FUNCTION.sub(lambda match: " " * len(match.group(0)), line)
     found = []
     for match in WORD.finditer(line):
         word = match.group(0)

@@ -145,6 +145,11 @@ class Json(unittest.TestCase):
         found = suggestions("{{ t('licence.title') }} colour")
         self.assertEqual(found, [("colour", "color")])
 
+    def test_the_function_of_github_actions_is_not_checked(self):
+        self.assertEqual(suggestions("if: ${{ !cancelled() }}"), [])
+        found = suggestions("let cancelled = false")
+        self.assertEqual(found, [("cancelled", "canceled")])
+
     def test_other_files_check_the_key(self):
         problems = check_spelling.scan_text("en.yaml", "licence: x\n")
         self.assertEqual(problems, ['en.yaml:1:1: "licence" -> "license"'])
