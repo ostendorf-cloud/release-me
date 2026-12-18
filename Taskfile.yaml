@@ -87,6 +87,7 @@ tasks:
       - check:gitleaks
       - check:goreleaser
       - check:image-build
+      - check:image-run
       - check:license-headers
       - check:license-spdx
       - check:markdown-lint
@@ -206,6 +207,14 @@ tasks:
     desc: The image builds for the platform of this machine, without pushing
     cmds:
       - "{{.ENGINE}} build --file build/release-me/Containerfile ."
+
+  check:image-run:
+    desc: The image runs release-me next on a scratch repository as user 65532, read-only, and git works
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - "{{.ENGINE}} build --file build/release-me/Containerfile --tag release-me:check ."
+      - python scripts/check_image_run.py release-me:check {{.ENGINE}}
 
   check:license-headers:
     desc: License header presence check for every Go, shell and Python file
