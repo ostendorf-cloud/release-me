@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 // The mark of the product: three blades around a hub. The same drawing as the icon of the site.
 </script>

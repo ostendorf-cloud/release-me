@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 // The root of the documentation leads straight to the first page of Getting started, in the
 // language of the route. This page replaces the landing page of the duxt layer (Nuxt's layer

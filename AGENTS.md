@@ -25,10 +25,13 @@ and are not repeated here.
   for runners with an image cache.
 - `scripts/`: CI glue specific to this repository's own workflows, in Python standard library
   only, tested in `tests/test_script_*.py`: `publish_release_assets.py` attaches and publishes
-  the release assets after `release.yaml` drafts a release, and `check_dco.py` is a local copy
-  of the check the shared DCO workflow runs from its own repository. The license checks live
-  here too: `license_files.py`, `check_license_headers.py` and `check_license_spdx.py`. No
-  shell script is left in the repository.
+  the release assets after `release.yaml` drafts a release. `check_commits.py` and
+  `commit_msg.py` check the subject form and the `Signed-off-by` line of every commit of a pull
+  request, as the jobs `commit-subjects` and `commit-signoff`. `check_commit_signatures.py`
+  asks the GitHub API whether every commit of a pull request is verified, as the job
+  `commit-signatures`. The license checks live here too: `license_files.py`,
+  `check_license_headers.py` and `check_license_spdx.py`. No shell script is left in the
+  repository.
 - `docs/`: the user documentation as Markdown in duxt's numbered layout, English in `docs/` and
   German in `docs/de/`. `apps/docs/`: the duxt site that builds it. `task dev:docs` serves it.
   A change a user sees changes both languages.
@@ -67,9 +70,10 @@ task run -- next     # run the CLI from source
   in `docs/04.reference/1.configuration.md`'s headings. Every config struct, `Load` and `Resolve`'s
   literals,
   the doc headings and a new key follow it.
-- License header first in every `.go` and `.py` file (and any `.sh` file, should one ever
-  return), a blank line, then the package comment where one exists. Python files carry it with
-  `#` instead of `//`, after the shebang where there is one:
+- License header first in every source file: Go, Python, TypeScript, Vue, CSS and YAML,
+  Workflows and the `Containerfile` included. The Go files carry the two lines below, a blank
+  line, then the package comment where one exists. The other types carry the SPDX line alone,
+  in the comment style of the type, after a shebang or a parser directive. The Go header is:
 
 ```text
 // Copyright 2026 Simon Ostendorf
@@ -78,10 +82,10 @@ task run -- next     # run the CLI from source
 
 Two checks enforce it, and neither replaces the other:
 
-- `check:license-headers` runs `addlicense -check`. It fails a file that has no license header
-  at all. It accepts any file that already holds a header, whatever the license, holder or year: a file
-  with only `// SPDX-License-Identifier: Elastic-2.0` passes it. It skips generated Go files,
-  the ones marked `// Code generated ... DO NOT EDIT.`.
+- `check:license-headers` runs `scripts/check_license_headers.py`. It fails a file that has no
+  SPDX line in its first five lines. It accepts any header that names a license, whatever the
+  holder or year. It skips generated files, the ones that say so in their first lines. The task
+  `fix:license-headers` adds the missing lines.
 - `check:license-spdx` runs `scripts/check_license_spdx.py`. It reads the license from the
   opening lines of `LICENSE` and compares it with the `SPDX-License-Identifier` line in the
   first 5 lines of every covered file. It fails a wrong or missing identifier. It also fails
@@ -107,19 +111,16 @@ check is a guard against a wrong header, not a license classifier.
 
 A new license needs a new row in the script and a test case.
 
-Both checks read the covered files from `scripts/license_files.py`. It lists every regular `.go`,
-`.sh` and `.py` file, except copies under `.worktrees/` and `.claude/worktrees/`. Nothing else is
-excluded. A symlink to a source file is covered by neither check.
+Both checks read the covered files from `scripts/license_files.py`. It lists the files git
+knows, of the types that take a comment. A symlink to a source file is covered by neither check.
 
-- Markdown, YAML, JSON, TOML, the `Containerfile`, `go.mod`, `go.sum`, `LICENSE` and `VERSION`
-  carry no header. That is a decision, not an oversight.
-- A new file type that should carry a header is added in `scripts/license_files.py` only. The
-  CI `license` job calls that script, so the file set cannot drift between the checks.
-- No file is generated today. The day one arrives, `check:license-headers` skips it and
-  `check:license-spdx` fails it. Then either give the generator the header line, or exclude
-  the file in `scripts/license_files.py` with a comment that says why.
-- `tests/test_script_license.py` runs both directions on scratch copies. A wrong header
-  fails. A swapped `LICENSE` fails.
+- JSON, lockfiles, Markdown, plain text, SVG, images, golden files, `go.mod`, `go.sum`,
+  `LICENSE`, `VERSION` and the `.yml` files of the documentation content carry no header.
+  Generated files that name themselves, empty files and `testdata` directories carry none.
+- A new file type that should carry a header is added in `scripts/license_files.py` only, so
+  the file set cannot drift between the checks.
+- `tests/test_script_check_license.py` and `tests/test_script_license_files.py` run both
+  directions on scratch repositories. A wrong header fails. A swapped `LICENSE` fails.
 
 ## Git
 

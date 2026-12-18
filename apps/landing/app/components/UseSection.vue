@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { ArrowRight, Rocket } from '@lucide/vue'
 import workflow from '../../content/workflow.yaml?raw'

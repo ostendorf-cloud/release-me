@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { ArrowRight, Bot, FileText, GitPullRequest, Hash, Server, ShieldCheck, ArrowRightLeft, FlaskConical } from '@lucide/vue'
 

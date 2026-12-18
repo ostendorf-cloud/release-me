@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: publish
 
 # release-me.yaml sets github-release-draft-until-assets-attach: true, so release.yaml

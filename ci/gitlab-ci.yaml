@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # release-me run, on the default branch only.
 #
 # Include this job from the repository's .gitlab-ci.yml, replacing vX.Y.Z with

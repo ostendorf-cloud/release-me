@@ -72,15 +72,17 @@ Signing off means the contributor certifies they wrote the change, or otherwise 
 right to submit it under this project's license, Apache-2.0. It is required because it gives
 the project a clear chain of provenance for every contribution.
 
-CI enforces this. The `dco` workflow checks every commit of a pull request and fails on one
-whose trailer is missing, or whose name and address match neither the commit's author nor its
-committer. Merge commits and commits authored by a bot are skipped, since neither can sign
-off. The failing check names every commit it rejected and how to fix it: amend the most
-recent one with `git commit --amend --signoff`, or several with
+CI enforces this with three jobs, each over every commit of a pull request. `commit-subjects`
+fails on a subject that is not a Conventional Commit. `commit-signoff` fails on a missing
+`Signed-off-by` line. `commit-signatures` fails on a commit that GitHub does not report as
+verified. Merge commits are skipped by the first two. The failing check names every commit it
+rejected. Amend the most recent one with `git commit --amend --signoff`, or several with
 `git rebase --signoff <base branch>`, then push with `--force-with-lease`.
 
-Commits are also cryptographically signed. A pull request is merged with a squash: its title
-becomes the commit subject, so the title follows the same Conventional Commits rules.
+Commits are also cryptographically signed, and the `commit-signatures` job checks it: sign every
+commit and upload the public key to your GitHub account. A pull request is merged with a
+squash: its title becomes the commit subject, so the title follows the same Conventional
+Commits rules.
 
 ## Local development
 

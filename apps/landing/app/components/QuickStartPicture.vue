@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import config from '../../content/release-me.yaml?raw'
 import commands from '../../content/quick-start.txt?raw'
