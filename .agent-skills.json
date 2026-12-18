@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/ostendorf-cloud/skills/main/agent-skills.schema.json",
   "verify": "task check",
-  "pr": { "base": "main", "draft": true, "merge": "merge" },
+  "pr": { "base": "main", "draft": true, "merge": "squash" },
   "release": false
 }

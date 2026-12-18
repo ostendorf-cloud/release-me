@@ -79,6 +79,9 @@ off. The failing check names every commit it rejected and how to fix it: amend t
 recent one with `git commit --amend --signoff`, or several with
 `git rebase --signoff <base branch>`, then push with `--force-with-lease`.
 
+Commits are also cryptographically signed. A pull request is merged with a squash: its title
+becomes the commit subject, so the title follows the same Conventional Commits rules.
+
 ## Local development
 
 ```sh
@@ -87,8 +90,3 @@ task check   # every check this repository runs in CI, in parallel
 ```
 
 `task --list` shows the individual checks, `check:<name>`, if you want to run just one.
-
-## Design decisions
-
-`docs/adr/` records the reasoning behind an existing design decision. Read it before
-proposing something that conflicts with one.

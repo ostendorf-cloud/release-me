@@ -2,6 +2,7 @@ initial-version: 0.1.0
 bump-minor-pre-major: true
 hidden-types: [chore, docs, ci, style, refactor, test, build]
 major-tag: true
+changelog-source: squash
 files:
   - path: VERSION
   - path: ci/gitlab-ci.yaml

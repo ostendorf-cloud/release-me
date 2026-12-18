@@ -446,7 +446,7 @@ type Config struct {
 	// earlier, interrupted run. Only a repository with GitHub's immutable
 	// releases setting turned on needs this; it applies to the whole
 	// repository, there is no per-component override. See
-	// docs/adr/0001-draft-releases-until-assets-attach.md.
+	// docs/configuration.md#github-release-draft-until-assets-attach.
 	GitHubReleaseDraftUntilAssetsAttach bool
 	// ForceTagCreation is the top-level "force-tag-creation" key, default
 	// true: release creates the tag itself, before the release, even for

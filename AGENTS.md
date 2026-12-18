@@ -119,12 +119,12 @@ excluded. A symlink to a source file is covered by neither check.
 
 ## Git
 
-- Update a branch with a rebase, never a merge: a rebase replays its commits onto the new
-  base, it never adds a merge commit of its own. Merging main, or another branch, into a
-  feature branch litters its history with "Merge branch" commits that carry into the project's
-  permanent history the moment the pull request merges.
-- A merge commit exists only where a feature branch lands in the default branch, created by
-  merging the pull request itself.
+- A pull request lands in the default branch as one squash commit. Its subject is the pull
+  request title, a Conventional Commit, and its body ends with the `Signed-off-by:` trailer of
+  the author. The history of the default branch is linear.
+- Every commit is signed and signed off, `git commit -s`. After a rebase or any history edit,
+  check both again.
+- Update a branch with a rebase, never a merge from the default branch.
 
 ## Deviations
 
