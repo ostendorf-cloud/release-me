@@ -19,7 +19,8 @@ and are not repeated here.
 - `internal/releasepr/`: branch, body, labels and the notes block of a release pull request.
 - `internal/release/`: tag, release and major tag.
 - `internal/migrate/`: another release tool's configuration translated into `release-me.yaml`.
-- `action/`: the composite action. `Dockerfile`: the image for runners with an image cache.
+- `action/`: the composite action. `build/release-me/Containerfile`: the image for runners with
+  an image cache.
 - `scripts/`: CI glue specific to this repository's own workflows, such as attaching and
   publishing release assets after `release.yaml` drafts a release, and `check-dco.sh`, a local
   copy of the check the shared DCO workflow runs from its own repository. The license checks
@@ -101,7 +102,7 @@ Both checks read the covered files from `scripts/license-files.sh`. It lists eve
 and `.sh` file, except copies under `.worktrees/` and `.claude/worktrees/`. Nothing else is
 excluded. A symlink to a source file is covered by neither check.
 
-- Markdown, YAML, JSON, TOML, the `Dockerfile`, `go.mod`, `go.sum`, `LICENSE` and `VERSION`
+- Markdown, YAML, JSON, TOML, the `Containerfile`, `go.mod`, `go.sum`, `LICENSE` and `VERSION`
   carry no header. That is a decision, not an oversight.
 - A new file type that should carry a header is added in `scripts/license-files.sh` only. The
   CI `license` job calls that script, so the file set cannot drift between the checks.
