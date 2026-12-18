@@ -55,17 +55,21 @@ tasks:
       - check:license-headers
       - check:license-spdx
       - check:markdown-lint
+      - check:python-lint
+      - check:scripts-test
       - check:shell-lint
       - check:yaml-lint
 
   check:action-test:
-    desc: Shell script tests for the composite action and this repository's own CI scripts
+    desc: Tests of the steps of the composite action, offline
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     cmds:
-      - action/resolve-version_test.sh
-      - action/run-release-me_test.sh
-      - action/verify-checksum_test.sh
-      - action/extract_test.sh
-      - action/resolve-platform_test.sh
+      - python -m unittest discover --start-directory tests --verbose
+
+  check:scripts-test:
+    desc: Shell script tests of this repository's own CI scripts
+    cmds:
       - scripts/check-dco_test.sh
       - scripts/publish-release-assets_test.sh
       - scripts/check-license-spdx_test.sh
@@ -149,10 +153,16 @@ tasks:
     cmds:
       - markdownlint-cli2 "**/*.md"
 
-  check:shell-lint:
-    desc: Shell script lint for the composite action and this repository's own CI scripts
+  check:python-lint:
+    desc: Lint and format check of the Python of the composite action and its tests
     cmds:
-      - shellcheck action/*.sh scripts/*.sh
+      - ruff check .
+      - ruff format --check .
+
+  check:shell-lint:
+    desc: Shell script lint for this repository's own CI scripts
+    cmds:
+      - shellcheck scripts/*.sh
 
   check:yaml-lint:
     desc: YAML lint

@@ -107,13 +107,13 @@ runs:
       env:
         INPUT_VERSION: ${{ inputs.version }}
         ACTION_REF: ${{ github.action_ref }}
-      run: ${{ github.action_path }}/resolve-version.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" resolve-version
 
     - name: Resolve the runner platform
       id: platform
       if: steps.version.outputs.version != 'source'
       shell: bash
-      run: ${{ github.action_path }}/resolve-platform.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" resolve-platform
 
     - name: Set up Go
       if: steps.version.outputs.version == 'source'
@@ -126,7 +126,7 @@ runs:
       shell: bash
       env:
         VERSION: ${{ steps.version.outputs.version }}
-      run: ${{ github.action_path }}/build-source.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" build-source
 
     - name: Download the release archive and checksums
       if: steps.version.outputs.version != 'source'
@@ -136,7 +136,7 @@ runs:
         VERSION: ${{ steps.version.outputs.version }}
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}
-      run: ${{ github.action_path }}/download.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" download
 
     - name: Verify the checksum
       if: steps.version.outputs.version != 'source'
@@ -145,7 +145,7 @@ runs:
         VERSION: ${{ steps.version.outputs.version }}
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}
-      run: ${{ github.action_path }}/verify-checksum.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" verify-checksum
 
     - name: Extract the binary
       if: steps.version.outputs.version != 'source'
@@ -153,7 +153,7 @@ runs:
       env:
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}
-      run: ${{ github.action_path }}/extract.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" extract
 
     - name: Run release-me
       id: release-me
@@ -163,4 +163,4 @@ runs:
         COMPONENT: ${{ inputs.component }}
         DRY_RUN: ${{ inputs.dry-run }}
         VERBOSE: ${{ inputs.verbose }}
-      run: ${{ github.action_path }}/run-release-me.sh
+      run: python3 "${{ github.action_path }}/release_me_action.py" run

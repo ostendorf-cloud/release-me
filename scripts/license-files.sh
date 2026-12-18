@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Prints, one per line, every file that has to carry the license header:
-# all Go files and all shell scripts of the repository. This is the one
+# all Go files, all shell scripts and all Python files of the repository. This is the one
 # place that names the set. "task lint:license", the "license" CI job and
 # scripts/check-license-spdx.sh all read it from here, so the presence
 # check and the identifier check cannot cover different files.
@@ -23,7 +23,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${script_dir}/.."
 
-find . -type f \( -name "*.go" -o -name "*.sh" \) \
+find . -type f \( -name "*.go" -o -name "*.sh" -o -name "*.py" \) \
   -not -path "./.worktrees/*" \
   -not -path "./.claude/worktrees/*" |
   LC_ALL=C sort

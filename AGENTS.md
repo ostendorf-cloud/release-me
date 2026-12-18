@@ -19,8 +19,9 @@ and are not repeated here.
 - `internal/releasepr/`: branch, body, labels and the notes block of a release pull request.
 - `internal/release/`: tag, release and major tag.
 - `internal/migrate/`: another release tool's configuration translated into `release-me.yaml`.
-- `action/`: the composite action. `build/release-me/Containerfile`: the image for runners with
-  an image cache.
+- `action/`: the composite action. `action.yaml` calls the steps in `release_me_action.py`,
+  Python standard library only, tested in `tests/`. `build/release-me/Containerfile`: the image
+  for runners with an image cache.
 - `scripts/`: CI glue specific to this repository's own workflows, such as attaching and
   publishing release assets after `release.yaml` drafts a release, and `check-dco.sh`, a local
   copy of the check the shared DCO workflow runs from its own repository. The license checks
@@ -59,8 +60,9 @@ task run -- next     # run the CLI from source
   components, environment. It lives in the `Config` struct in `internal/config/config.go` and
   in `docs/configuration.md`'s headings. Every config struct, `Load` and `Resolve`'s literals,
   the doc headings and a new key follow it.
-- License header first in every `.go` and `.sh` file, a blank line, then the package comment
-  where one exists. Shell scripts carry it after the shebang, with `#` instead of `//`:
+- License header first in every `.go`, `.sh` and `.py` file, a blank line, then the package
+  comment where one exists. Shell and Python files carry it with `#` instead of `//`, after the
+  shebang where there is one:
 
 ```text
 // Copyright 2026 Simon Ostendorf
@@ -98,8 +100,8 @@ check is a guard against a wrong header, not a license classifier.
 
 A new license needs a new row in the script and a test case.
 
-Both checks read the covered files from `scripts/license-files.sh`. It lists every regular `.go`
-and `.sh` file, except copies under `.worktrees/` and `.claude/worktrees/`. Nothing else is
+Both checks read the covered files from `scripts/license-files.sh`. It lists every regular `.go`,
+`.sh` and `.py` file, except copies under `.worktrees/` and `.claude/worktrees/`. Nothing else is
 excluded. A symlink to a source file is covered by neither check.
 
 - Markdown, YAML, JSON, TOML, the `Containerfile`, `go.mod`, `go.sum`, `LICENSE` and `VERSION`
@@ -129,6 +131,8 @@ excluded. A symlink to a source file is covered by neither check.
   is shared infrastructure now, maintained in one place for every repository in the
   organisation. `task check:license-headers` stays for local development and runs the same
   tool with the same flags over the same files, listed by `scripts/license-files.sh`.
+- The jobs `action-run-release` and `action-run-source` run `uses: ./action` in dry-run mode, not a
+  task: they test the action the way a consumer calls it.
 - The same holds for the `renovate-config` job, which calls the shared
   `reusable-renovate-config.yaml`, and for the `signoff` job of `dco.yaml`.
 

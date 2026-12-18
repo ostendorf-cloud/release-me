@@ -1,6 +1,8 @@
 [tools]
 "github:kirchDev/gitignore-sync" = "0.13.0"
-go ="1.27.5"
+go = "1.27.5"
+python = "3.15.3"
+ruff = "0.17.7"
 task = "3"
 # Pinned to the patch, not "2": a golangci-lint release is built against one Go patch and
 # cannot read the stdlib export data of a newer one, so the two versions move together.
