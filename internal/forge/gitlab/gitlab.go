@@ -617,6 +617,47 @@ func (f *Forge) CommitSignature(ctx context.Context, owner, repo, sha string) (f
 	return forge.Signature{Verified: s.VerificationStatus == "verified", Reason: s.VerificationStatus}, nil
 }
 
+// Identity implements forge.Forge through "GET /user", the account of the
+// token: its name and its commit email, the address GitLab puts on the
+// commits the account makes, then its email, then the noreply address
+// "<id>-<username>@users.noreply.<host>" of the instance. A project access
+// token acts as the project's bot user.
+func (f *Forge) Identity(ctx context.Context) (forge.Identity, error) {
+	var u struct {
+		ID          int64  `json:"id"`
+		Username    string `json:"username"`
+		Name        string `json:"name"`
+		CommitEmail string `json:"commit_email"`
+		Email       string `json:"email"`
+	}
+	resp, err := f.do(ctx, http.MethodGet, "/user", nil, &u)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			return forge.Identity{}, fmt.Errorf("gitlab: read the token's account: %w: %w", forge.ErrUnauthorized, err)
+		}
+		return forge.Identity{}, fmt.Errorf("gitlab: read the token's account: %w", err)
+	}
+	name := u.Name
+	if name == "" {
+		name = u.Username
+	}
+	email := u.CommitEmail
+	if email == "" {
+		email = u.Email
+	}
+	if email == "" {
+		base, perr := url.Parse(f.baseURL)
+		if perr != nil || u.ID == 0 || u.Username == "" {
+			return forge.Identity{}, errors.New("gitlab: the token's account has no email")
+		}
+		email = fmt.Sprintf("%d-%s@users.noreply.%s", u.ID, u.Username, base.Hostname())
+	}
+	if name == "" {
+		return forge.Identity{}, errors.New("gitlab: the token's account has no name")
+	}
+	return forge.Identity{Name: name, Email: email}, nil
+}
+
 // CompareURL implements forge.Forge: "<base URL>/<owner>/<repo>/-/compare/<base>...<head>".
 func (f *Forge) CompareURL(owner, repo, base, head string) string {
 	return fmt.Sprintf("%s/%s/%s/-/compare/%s...%s", f.baseURL, owner, repo, base, head)

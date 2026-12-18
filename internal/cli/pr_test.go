@@ -324,8 +324,9 @@ func TestDoPRCommitsExactlyTheReleaseContent(t *testing.T) {
 		t.Fatalf("CommitBranchCalls = %+v, want one", f.CommitBranchCalls)
 	}
 	commit := f.CommitBranchCalls[0].Commit
-	if commit.Message != "chore(main): release v0.1.0" {
-		t.Fatalf("message = %q", commit.Message)
+	wantMessage := "chore(main): release v0.1.0\n\nSigned-off-by: " + forgetest.FakeIdentity.String()
+	if commit.Message != wantMessage {
+		t.Fatalf("message = %q, want %q", commit.Message, wantMessage)
 	}
 	files := map[string]forge.CommitFile{}
 	for _, file := range commit.Files {
