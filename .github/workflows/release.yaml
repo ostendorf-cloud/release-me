@@ -42,14 +42,10 @@ jobs:
           client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
 
-      # No "persist-credentials: false" on the two checkouts of this workflow
-      # yet. The pinned release-me below is the last released version, and it
-      # still pushes the release branch with the credential the checkout
-      # persists. The line follows once a released release-me publishes the
-      # branch without it, and the pin moves to that version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
           # A label event checks out the base branch, never the merge ref.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
           fetch-depth: 0
@@ -57,15 +53,15 @@ jobs:
       # The released action and the released binary, not this checkout:
       # release-me releases itself with the last version it actually shipped,
       # so a broken change on main cannot take its own release path down with
-      # it. The commit digest is the one v0.5.0 points at; the version input
+      # it. The commit digest is the one v0.7.0 points at; the version input
       # names the release to download, which the action verifies against the
       # published checksums.
       - name: Tag and draft a release for every merged release pull request
         id: release-me
-        uses: ostendorf-cloud/release-me/action@31ce7e6832baa796d74fba552dac7b66f48915ad  # v0.5.3
+        uses: ostendorf-cloud/release-me/action@57ee03933d0564f6c094448ccff32ef97ff69f5d  # v0.7.0
         with:
           token: ${{ steps.app-token.outputs.token }}
-          version: "0.5.0"
+          version: "0.7.0"
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         if: steps.release-me.outputs.tags != ''
@@ -132,6 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
           ref: ${{ github.event.repository.default_branch }}
           # A "release-as" command now calls into the same pr logic a push
           # to the default branch does, to recompute the release pull
@@ -154,7 +151,7 @@ jobs:
       - name: Download the pinned release-me release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          VERSION: "0.5.0"
+          VERSION: "0.7.0"
         run: |
           cd "${RUNNER_TEMP}"
 
