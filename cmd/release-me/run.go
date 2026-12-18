@@ -23,7 +23,7 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 
 	out := &runOutputs{}
 	ctx := withOutputs(context.Background(), out)
-	dir, cfg, f, logger, err := setup(ctx, stderr, verbose)
+	ctx, dir, cfg, f, logger, err := setup(ctx, stderr, verbose)
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1
