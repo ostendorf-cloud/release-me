@@ -159,6 +159,18 @@ class PublishTest(unittest.TestCase):
                 [p.name for p in Path(tmp).iterdir()], ["api_v1.0.0-draft"]
             )
 
+    def test_the_output_says_whether_files_are_left_to_attest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keep = Path(tmp) / "kept"
+            output = Path(tmp) / "output"
+            env = {"GITHUB_OUTPUT": str(output)}
+            publish.write_attest_output(keep, env)
+            run_script("v1.0.0-draft", keep)
+            publish.write_attest_output(keep, env)
+            publish.write_attest_output(None, env)
+            lines = output.read_text().splitlines()
+        self.assertEqual(lines, ["attest=false", "attest=true"])
+
     def test_an_already_published_release_is_left_alone(self) -> None:
         status, out, _, tools = run_script("v1.0.0-published")
         self.assertEqual(status, 0)

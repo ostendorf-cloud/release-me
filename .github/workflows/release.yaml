@@ -86,12 +86,19 @@ jobs:
           # goreleaser signs the checksums file keyless with cosign. The script
           # keeps the archives and the checksums file here for the attestation.
           ATTEST_DIR: ${{ runner.temp }}/release-assets
+        id: assets
         run: python3 scripts/publish_release_assets.py
 
       # The provenance of the archives and the checksums file, made from the
-      # files the script attached. A run that released nothing has no files.
+      # files the script attached. The action fails when no file matches, which
+      # is the case when every tag was already published, and this step runs
+      # after the release is public, where a rerun cannot repair a failure. The
+      # script says whether files are left, and a failure of the step itself
+      # leaves the release as it is. Such a release lacks the attestation of its
+      # archives. docs/02.guides/6.verify-a-release.md says so.
       - name: Attest the provenance of the release archives
-        if: steps.release-me.outputs.tags != ''
+        if: steps.assets.outputs.attest == 'true'
+        continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: |

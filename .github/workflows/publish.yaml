@@ -150,6 +150,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create and push the multi-platform manifest list
+        id: create
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           TAGS: ${{ steps.tags.outputs.tags }}
@@ -170,7 +171,16 @@ jobs:
           for digest in "${digests[@]}"; do
             digest_args+=("${IMAGE}@sha256:${digest}")
           done
-          docker buildx imagetools create "${tag_args[@]}" "${digest_args[@]}"
+          docker buildx imagetools create --metadata-file "${RUNNER_TEMP}/create.json" \
+            "${tag_args[@]}" "${digest_args[@]}"
+          # The digest of the index this step pushed, not the one a tag resolves to
+          # later. It is what the next steps sign.
+          digest="$(jq -r '."containerimage.descriptor".digest' "${RUNNER_TEMP}/create.json")"
+          if ! [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "the metadata file of imagetools create has no image digest" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
       - name: Verify the manifest list covers both platforms
         env:
@@ -191,19 +201,10 @@ jobs:
 
       # The signature is by digest, so it covers every tag of the image, the
       # platform images and their SBOM and provenance attestations.
-      - name: Resolve the digest of the image index
-        id: digest
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}
-          VERSION: ${{ steps.tags.outputs.version }}
-        run: |
-          digest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{.Manifest.Digest}}')"
-          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
-
       - name: Sign the image keyless and verify the signature
         env:
           IMAGE: ghcr.io/${{ github.repository }}
-          DIGEST: ${{ steps.digest.outputs.digest }}
+          DIGEST: ${{ steps.create.outputs.digest }}
         run: |
           task release:image-sign IMAGE="${IMAGE}" DIGEST="${DIGEST}"
           task release:image-verify IMAGE="${IMAGE}" DIGEST="${DIGEST}" REPOSITORY="${GITHUB_REPOSITORY}"

@@ -102,7 +102,7 @@ def build_and_publish(
     archives = sorted(dist.glob("*.tar.gz"))
     checksums = sorted(dist.glob("*checksums.txt"))
     signatures = sorted(dist.glob("*checksums.txt.sigstore.json"))
-    if not archives and not checksums:
+    if not archives or not checksums:
         raise PublishError(
             f"goreleaser produced no archive or checksums file for {tag}"
         )
@@ -151,16 +151,33 @@ def publish_all(tags: str, runner: Run = run, keep: Path | None = None) -> None:
             shutil.rmtree(directory, ignore_errors=True)
 
 
+def write_attest_output(keep: Path | None, env: Mapping[str, str]) -> None:
+    """Tells the workflow whether files are left to attest: attest=true or attest=false.
+
+    No file is left when every tag was already published, and the attestation step
+    then has nothing to do.
+    """
+    target = env.get("GITHUB_OUTPUT", "")
+    if not target or keep is None:
+        return
+    present = keep.is_dir() and any(keep.glob("*/*.tar.gz"))
+    with open(target, "a", encoding="utf-8") as output:
+        output.write(f"attest={'true' if present else 'false'}\n")
+
+
 def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     if argv:
         print(
-            "usage: publish_release_assets.py (reads TAGS, ATTEST_DIR)", file=sys.stderr
+            "usage: publish_release_assets.py (reads TAGS, ATTEST_DIR, GITHUB_OUTPUT)",
+            file=sys.stderr,
         )
         return 2
     environment = os.environ if env is None else env
-    keep = environment.get("ATTEST_DIR", "")
+    keep_dir = environment.get("ATTEST_DIR", "")
+    keep = Path(keep_dir) if keep_dir else None
     try:
-        publish_all(environment.get("TAGS", ""), keep=Path(keep) if keep else None)
+        publish_all(environment.get("TAGS", ""), keep=keep)
+        write_attest_output(keep, environment)
     except PublishError as error:
         print(str(error), file=sys.stderr)
         return 1

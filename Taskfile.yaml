@@ -20,7 +20,7 @@ tasks:
   build:release:
     desc: Build a local snapshot release with goreleaser
     cmds:
-      - goreleaser release --snapshot --clean
+      - goreleaser release --snapshot --clean --skip=sign
 
   release:image-sign:
     desc: Sign the image index IMAGE@DIGEST keyless with cosign. Runs in the publish workflow, which grants the OIDC token
