@@ -1,5 +1,5 @@
-# The Go version matches mise.toml.
-FROM docker.io/library/golang:1.27.5-bookworm@sha256:577fa27958e99c751f628805f89d2b2082411d9a451ee3a4624dfa0972bcd1b8 AS builder
+# The Go version matches mise.toml. The digest is the one of the multi-platform index.
+FROM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
 
 WORKDIR /src
 
