@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# A throwaway GitLab CE and a Linux container that runs release-me against it.
+# The Go test in this directory starts and stops it, see "task test:gitlab".
+#
+# GitLab serves HTTPS under the name "gitlab", with a certificate the test makes.
+# release-me sends its token to HTTPS hosts only, so a plain HTTP GitLab would
+# leave the self hosted push path untested. The runner container trusts that
+# certificate and reaches GitLab by its service name. The host reaches it on
+# a loopback port, for the set-up and the assertions.
+#
+# Variables, all set by the test:
+#   GITLAB_TEST_DIR            host directory with the certificate files and bin/release-me
+#   GITLAB_TEST_PORT           loopback port of GitLab on the host
+#   GITLAB_ROOT_PASSWORD       password of the root user, made for this run
+
+services:
+  gitlab:
+    # Pinned by digest, the index of all platforms of this tag.
+    image: docker.io/gitlab/gitlab-ce:19.6.4-ce.0@sha256:1479c25f46fd57b3aee2f4075180b8d12545f4675c160f5f2d30ca07f8e027ed
+    hostname: gitlab
+    shm_size: 256m
+    ports:
+      - "127.0.0.1:${GITLAB_TEST_PORT:?}:8443"
+    environment:
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?}
+      # A small instance: no monitoring, one web process, few background jobs.
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://gitlab:8443'
+        letsencrypt['enable'] = false
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 5
+        prometheus_monitoring['enable'] = false
+        gitlab_kas['enable'] = false
+        gitlab_rails['usage_ping_enabled'] = false
+    volumes:
+      # Single files, so GitLab writes nothing into the host directory.
+      - ${GITLAB_TEST_DIR:?}/ssl/gitlab.crt:/etc/gitlab/ssl/gitlab.crt:ro
+      - ${GITLAB_TEST_DIR:?}/ssl/gitlab.key:/etc/gitlab/ssl/gitlab.key:ro
+      - ${GITLAB_TEST_DIR:?}/ssl/ca.pem:/etc/ssl/gitlab-ca.pem:ro
+
+  runner:
+    # The image the GitLab job template of this repository runs on.
+    image: docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${GITLAB_TEST_DIR:?}/bin:/opt/release-me:ro
+      - ${GITLAB_TEST_DIR:?}/ssl/ca.pem:/etc/ssl/gitlab-ca.pem:ro

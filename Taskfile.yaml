@@ -5,8 +5,22 @@ vars:
   BIN: bin/release-me
   # The container engine of the image check. Override it from the environment, for example ENGINE=podman.
   ENGINE: '{{.ENGINE | default "docker"}}'
+  # The Compose command of the GitLab integration test. Override it from the environment, for example COMPOSE="docker compose".
+  COMPOSE: '{{.COMPOSE | default "podman compose"}}'
 
 tasks:
+  test:gitlab:
+    desc: Run release-me against a real GitLab CE in a container. Needs Podman or Docker, 8 GB of memory and a few minutes
+    env:
+      RELEASE_ME_GITLAB_COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      # The test tears the containers down itself. This catches a run that was killed.
+      # The three values only satisfy the required variables of the compose file.
+      - defer: >-
+          GITLAB_TEST_DIR=/nonexistent GITLAB_TEST_PORT=0 GITLAB_ROOT_PASSWORD=unused
+          {{.COMPOSE}} --project-name release-me-gitlab-test --file tests/gitlab/compose.yaml
+          down --volumes --timeout 5
+      - go test -tags gitlab -count=1 -timeout 45m -v ./tests/gitlab/
   setup:
     desc: Install the pinned toolchain
     cmds:

@@ -92,3 +92,10 @@ task check   # every check this repository runs in CI, in parallel
 ```
 
 `task --list` shows the individual checks, `check:<name>`, if you want to run just one.
+
+`task test:gitlab` runs release-me against a real GitLab CE in a container: it opens a release
+merge request, updates it, and tags and releases after the merge. It needs Podman or Docker with
+8 GB of memory and takes about five minutes. `COMPOSE` names the compose command, default
+`podman compose`: use `COMPOSE="docker compose" task test:gitlab` with Docker. It is not part of
+`task check`. The `gitlab-integration` job runs it on pushes to `main` and on pull requests that
+change forge or GitLab code.
