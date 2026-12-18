@@ -155,8 +155,16 @@ tasks:
       - check:python-lint
       - check:renovate-config
       - check:scripts-test
+      - check:smoke
       - check:spelling
       - check:yaml-lint
+
+  check:smoke:
+    desc: Build the binary and run version, check and next on a scratch repository, offline. CI runs it on Linux, macOS and Windows
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/check_smoke.py
 
   check:action-test:
     desc: Tests of the steps of the composite action, offline
