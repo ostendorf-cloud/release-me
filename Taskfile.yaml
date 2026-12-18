@@ -20,7 +20,26 @@ tasks:
   build:release:
     desc: Build a local snapshot release with goreleaser
     cmds:
-      - goreleaser release --snapshot --clean
+      - goreleaser release --snapshot --clean --skip=sign
+
+  release:image-sign:
+    desc: Sign the image index IMAGE@DIGEST keyless with cosign. Runs in the publish workflow, which grants the OIDC token
+    requires:
+      vars: [IMAGE, DIGEST]
+    cmds:
+      - cosign sign --yes "{{.IMAGE}}@{{.DIGEST}}"
+
+  release:image-verify:
+    desc: Verify that the publish workflow of REPOSITORY signed IMAGE@DIGEST, as a user of the image does
+    requires:
+      vars: [IMAGE, DIGEST, REPOSITORY]
+    cmds:
+      - >-
+        cosign verify
+        --certificate-identity-regexp
+        '^https://github\.com/{{.REPOSITORY}}/\.github/workflows/publish\.yaml@refs/tags/.+$'
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com
+        "{{.IMAGE}}@{{.DIGEST}}"
 
   run:
     desc: Run the CLI from source, arguments after --

@@ -18,8 +18,12 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The app token does the work, the token of the workflow needs nothing.
-    permissions: {}
+    # The app token does the work. The token of the workflow only asks for the
+    # OIDC token that cosign signs the checksums with and that the provenance
+    # attestation of the archives uses, and stores the attestation.
+    permissions:
+      id-token: write
+      attestations: write
     # The label list is release-me.yaml's defaults, spelled out: the condition
     # cannot read the configuration.
     if: >-
@@ -79,7 +83,27 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           TAGS: ${{ steps.release-me.outputs.tags }}
+          # goreleaser signs the checksums file keyless with cosign. The script
+          # keeps the archives and the checksums file here for the attestation.
+          ATTEST_DIR: ${{ runner.temp }}/release-assets
+        id: assets
         run: python3 scripts/publish_release_assets.py
+
+      # The provenance of the archives and the checksums file, made from the
+      # files the script attached. The action fails when no file matches, which
+      # is the case when every tag was already published, and this step runs
+      # after the release is public, where a rerun cannot repair a failure. The
+      # script says whether files are left, and a failure of the step itself
+      # leaves the release as it is. Such a release lacks the attestation of its
+      # archives. docs/02.guides/6.verify-a-release.md says so.
+      - name: Attest the provenance of the release archives
+        if: steps.assets.outputs.attest == 'true'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release-assets/*/*.tar.gz
+            ${{ runner.temp }}/release-assets/*/*_checksums.txt
 
   comment:
     runs-on: ubuntu-latest

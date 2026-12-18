@@ -13,6 +13,7 @@ import contextlib
 import io
 import subprocess
 import sys
+import tempfile
 import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -55,6 +56,8 @@ class FakeTools:
             dist.mkdir(exist_ok=True)
             (dist / "release-me_linux_amd64.tar.gz").write_text("a")
             (dist / "release-me_1.0.0_checksums.txt").write_text("c")
+            if "unsigned" not in tag:
+                (dist / "release-me_1.0.0_checksums.txt.sigstore.json").write_text("s")
         elif tool == "gh" and rest[:2] == ["release", "view"]:
             tag = rest[2]
             if "view-fails" in tag:
@@ -71,7 +74,7 @@ class FakeTools:
         return [" ".join(call[:3]) for call in self.calls]
 
 
-def run_script(tags: str) -> tuple[int, str, str, FakeTools]:
+def run_script(tags: str, keep: Path | None = None) -> tuple[int, str, str, FakeTools]:
     tools = FakeTools()
     out, err = io.StringIO(), io.StringIO()
     original = publish.run
@@ -80,7 +83,7 @@ def run_script(tags: str) -> tuple[int, str, str, FakeTools]:
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
-                publish.publish_all(tags, tools)
+                publish.publish_all(tags, tools, keep)
                 status = 0
             except publish.PublishError as error:
                 print(str(error), file=sys.stderr)
@@ -121,13 +124,52 @@ class PublishTest(unittest.TestCase):
         )
         self.assertEqual(
             [Path(item).name for item in upload[4:-1]],
-            ["release-me_linux_amd64.tar.gz", "release-me_1.0.0_checksums.txt"],
+            [
+                "release-me_linux_amd64.tar.gz",
+                "release-me_1.0.0_checksums.txt",
+                "release-me_1.0.0_checksums.txt.sigstore.json",
+            ],
         )
         self.assertEqual(upload[-1], "--clobber")
         self.assertIn(
             "--draft=false",
             next(c for c in tools.calls if c[:3] == ["gh", "release", "edit"]),
         )
+
+    def test_a_release_without_a_signature_is_not_attached_or_published(self) -> None:
+        status, _, err, tools = run_script("v1.0.0-draft-unsigned")
+        self.assertEqual(status, 1)
+        self.assertIn("no signature of the checksums", err)
+        self.assertNotIn("gh release upload", tools.names())
+        self.assertNotIn("gh release edit", tools.names())
+
+    def test_the_archives_and_checksums_are_kept_for_the_attestation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            status, _, _, _ = run_script("v1.0.0-draft", Path(tmp))
+            kept = sorted(path.name for path in (Path(tmp) / "v1.0.0-draft").iterdir())
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            kept, ["release-me_1.0.0_checksums.txt", "release-me_linux_amd64.tar.gz"]
+        )
+
+    def test_a_tag_with_a_slash_keeps_its_files_in_one_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_script("api/v1.0.0-draft", Path(tmp))
+            self.assertEqual(
+                [p.name for p in Path(tmp).iterdir()], ["api_v1.0.0-draft"]
+            )
+
+    def test_the_output_says_whether_files_are_left_to_attest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keep = Path(tmp) / "kept"
+            output = Path(tmp) / "output"
+            env = {"GITHUB_OUTPUT": str(output)}
+            publish.write_attest_output(keep, env)
+            run_script("v1.0.0-draft", keep)
+            publish.write_attest_output(keep, env)
+            publish.write_attest_output(None, env)
+            lines = output.read_text().splitlines()
+        self.assertEqual(lines, ["attest=false", "attest=true"])
 
     def test_an_already_published_release_is_left_alone(self) -> None:
         status, out, _, tools = run_script("v1.0.0-published")

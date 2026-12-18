@@ -71,6 +71,12 @@ jobs:
           context: .
           file: build/release-me/Containerfile
           platforms: ${{ matrix.platform }}
+          # The SBOM and the provenance are attestations in the index of this
+          # platform. image-merge copies them into the multi-platform index,
+          # and its signature covers them. The SBOM scanner is pinned by digest
+          # like every other image.
+          provenance: mode=max
+          sbom: generator=docker/buildkit-syft-scanner:1.9.0@sha256:e930c2697be77cb7271d316ecfa78768b5eac73de3b16018ed38eb0ea0b5a7cb
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             REVISION=${{ github.sha }}
@@ -96,10 +102,20 @@ jobs:
     runs-on: ubuntu-latest
     # Metadata only: download the digests, assemble and push one
     # manifest list, inspect it back. No build.
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      contents: read
       packages: write
+      id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: task cosign
+
       - name: Resolve the image tags
         id: tags
         env:
@@ -134,6 +150,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create and push the multi-platform manifest list
+        id: create
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           TAGS: ${{ steps.tags.outputs.tags }}
@@ -154,7 +171,16 @@ jobs:
           for digest in "${digests[@]}"; do
             digest_args+=("${IMAGE}@sha256:${digest}")
           done
-          docker buildx imagetools create "${tag_args[@]}" "${digest_args[@]}"
+          docker buildx imagetools create --metadata-file "${RUNNER_TEMP}/create.json" \
+            "${tag_args[@]}" "${digest_args[@]}"
+          # The digest of the index this step pushed, not the one a tag resolves to
+          # later. It is what the next steps sign.
+          digest="$(jq -r '."containerimage.descriptor".digest' "${RUNNER_TEMP}/create.json")"
+          if ! [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "the metadata file of imagetools create has no image digest" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
       - name: Verify the manifest list covers both platforms
         env:
@@ -172,3 +198,13 @@ jobs:
               "${IMAGE}" "${VERSION}" "${missing[*]}" "${platforms}" >&2
             exit 1
           fi
+
+      # The signature is by digest, so it covers every tag of the image, the
+      # platform images and their SBOM and provenance attestations.
+      - name: Sign the image keyless and verify the signature
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          DIGEST: ${{ steps.create.outputs.digest }}
+        run: |
+          task release:image-sign IMAGE="${IMAGE}" DIGEST="${DIGEST}"
+          task release:image-verify IMAGE="${IMAGE}" DIGEST="${DIGEST}" REPOSITORY="${GITHUB_REPOSITORY}"

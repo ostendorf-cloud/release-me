@@ -25,6 +25,23 @@ archives:
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
 
+# The checksums file is signed keyless with cosign, with the OIDC token of the
+# release workflow. The bundle holds the signature and the certificate. A
+# snapshot build still signs, and cosign would start an interactive sign-in, so
+# "task build:release" passes --skip=sign. The archives carry the checksums of
+# the file, so one signature covers them all. docs/02.guides/6.verify-a-release.md
+# shows how to verify it.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
+
 # No release section: release.yaml always runs this with --skip=publish,
 # since goreleaser's own GitHub release handling cannot see the draft
 # release release-me already created for the tag (GitHub's "get a release
