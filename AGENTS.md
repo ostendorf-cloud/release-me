@@ -5,7 +5,8 @@ and are not repeated here.
 
 ## Layout
 
-- `cmd/release-me/`: the entry point, flags and command dispatch only.
+- `cmd/release-me/`: wires only. It sets the build-time version and calls `internal/cli`.
+- `internal/cli/`: the commands: flags, dispatch, and the work each command does.
 - `internal/config/`: loads `release-me.yaml`, unknown keys rejected.
 - `internal/forge/`: the forge interface and its GitHub and GitLab implementations, with a fake
   in `internal/forge/forgetest` for tests.
