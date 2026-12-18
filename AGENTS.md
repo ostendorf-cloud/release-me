@@ -78,11 +78,11 @@ task run -- next     # run the CLI from source
 
 Two checks enforce it, and neither replaces the other:
 
-- `check:license-headers` runs `addlicense -check`. It fails a file that has no license header
+- `check:licence-headers` runs `addlicense -check`. It fails a file that has no license header
   at all. It accepts any file that already holds a header, whatever the license, holder or year: a file
   with only `// SPDX-License-Identifier: Elastic-2.0` passes it. It skips generated Go files,
   the ones marked `// Code generated ... DO NOT EDIT.`.
-- `check:license-spdx` runs `scripts/check_license_spdx.py`. It reads the license from the
+- `check:licence-spdx` runs `scripts/check_license_spdx.py`. It reads the license from the
   opening lines of `LICENSE` and compares it with the `SPDX-License-Identifier` line in the
   first 5 lines of every covered file. It fails a wrong or missing identifier. It also fails
   when `LICENSE` is swapped and the headers are not. It does not read the copyright holder or
@@ -115,8 +115,8 @@ excluded. A symlink to a source file is covered by neither check.
   carry no header. That is a decision, not an oversight.
 - A new file type that should carry a header is added in `scripts/license_files.py` only. The
   CI `license` job calls that script, so the file set cannot drift between the checks.
-- No file is generated today. The day one arrives, `check:license-headers` skips it and
-  `check:license-spdx` fails it. Then either give the generator the header line, or exclude
+- No file is generated today. The day one arrives, `check:licence-headers` skips it and
+  `check:licence-spdx` fails it. Then either give the generator the header line, or exclude
   the file in `scripts/license_files.py` with a comment that says why.
 - `tests/test_script_license.py` runs both directions on scratch copies. A wrong header
   fails. A swapped `LICENSE` fails.
@@ -135,7 +135,8 @@ excluded. A symlink to a source file is covered by neither check.
 - The jobs `action-run-release` and `action-run-source` run `uses: ./action` in dry-run mode, not a
   task: they test the action the way a consumer calls it.
 - The jobs `license-legacy`, `renovate-config-legacy`, `signoff`, `dco-legacy` (named `DCO`),
-  `analyze` and the other thin
+  `dco`, `license-headers`, `license-spdx` (the names before the checks skill spelled them
+  `sign-off`, `licence-headers` and `licence-spdx`), `analyze` and the other thin
   jobs at the end of `checks.yaml` and `codeql.yaml` only report the result of the job that
   replaced them, because the ruleset still requires their old names. They go when the ruleset
   names the new jobs.

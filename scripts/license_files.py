@@ -3,8 +3,8 @@
 """Prints, one per line, every file that has to carry the license header.
 
 These are all Go files, all shell scripts and all Python files of the repository.
-This is the one place that names the set. The task check:license-headers, the
-"license" CI job and scripts/check_license_spdx.py all read it from here, so the
+This is the one place that names the set. The task check:licence-headers, the
+"licence-headers" CI job and scripts/check_license_spdx.py all read it from here, so the
 presence check and the identifier check cannot cover different files.
 
 Not covered, on purpose: Markdown, YAML, JSON, TOML, the Containerfile, go.mod,

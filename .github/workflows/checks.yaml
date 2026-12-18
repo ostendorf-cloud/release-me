@@ -118,7 +118,7 @@ jobs:
 
   # Every commit of the pull request carries a sign-off. The job reads the range from the checkout,
   # so it needs the whole history and no token.
-  dco:
+  sign-off:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -128,7 +128,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task check:dco
+      - run: task check:sign-off
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -390,7 +390,7 @@ jobs:
       - run: task check:image-build
 
   # The file set is scripts/license_files.py, the one place that names it.
-  license-headers:
+  licence-headers:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -398,12 +398,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task check:license-headers
+      - run: task check:licence-headers
 
-  # Presence is not correctness: the license-headers job accepts a header that names
+  # Presence is not correctness: the licence-headers job accepts a header that names
   # another license. This job compares the SPDX identifier of every covered
   # file with the license LICENSE holds.
-  license-spdx:
+  licence-spdx:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -411,7 +411,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task check:license-spdx
+      - run: task check:licence-spdx
 
   markdown-lint:
     runs-on: ubuntu-latest
@@ -471,7 +471,7 @@ jobs:
   # go-lint: govet is part of the lint set.
   license-legacy:
     name: license / License headers
-    needs: [license-headers]
+    needs: [licence-headers]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -479,7 +479,7 @@ jobs:
     steps:
       - run: test "$RESULT" = success
         env:
-          RESULT: ${{ needs.license-headers.result }}
+          RESULT: ${{ needs.licence-headers.result }}
 
   renovate-config-legacy:
     name: renovate-config / Renovate configuration is valid
@@ -494,10 +494,10 @@ jobs:
           RESULT: ${{ needs.renovate-config.result }}
 
   # The ruleset also requires a check named DCO. The shared workflow published it as a check run
-  # of the security app. It is a job here and reports dco.
+  # of the security app. It is a job here and reports sign-off.
   dco-legacy:
     name: DCO
-    needs: [dco]
+    needs: [sign-off]
     if: ${{ github.event_name == 'pull_request' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -505,11 +505,11 @@ jobs:
     steps:
       - run: test "$RESULT" = success
         env:
-          RESULT: ${{ needs.dco.result }}
+          RESULT: ${{ needs.sign-off.result }}
 
   signoff:
     name: signoff / Every commit carries a DCO sign-off
-    needs: [dco]
+    needs: [sign-off]
     if: ${{ github.event_name == 'pull_request' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -517,7 +517,41 @@ jobs:
     steps:
       - run: test "$RESULT" = success
         env:
-          RESULT: ${{ needs.dco.result }}
+          RESULT: ${{ needs.sign-off.result }}
+
+  # The names before the checks skill spelled them: dco, license-headers and license-spdx.
+  dco:
+    needs: [sign-off]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.sign-off.result }}
+
+  license-headers:
+    needs: [licence-headers]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.licence-headers.result }}
+
+  license-spdx:
+    needs: [licence-spdx]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.licence-spdx.result }}
 
   actionlint:
     needs: [actions-lint]

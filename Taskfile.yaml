@@ -70,7 +70,6 @@ tasks:
     deps:
       - check:action-test
       - check:actions-lint
-      - check:dco
       - check:dockerfile-lint
       - check:docs-build
       - check:docs-i18n
@@ -87,12 +86,13 @@ tasks:
       - check:gitleaks
       - check:goreleaser
       - check:image-build
-      - check:license-headers
-      - check:license-spdx
+      - check:licence-headers
+      - check:licence-spdx
       - check:markdown-lint
       - check:python-lint
       - check:renovate-config
       - check:scripts-test
+      - check:sign-off
       - check:yaml-lint
 
   check:action-test:
@@ -114,7 +114,7 @@ tasks:
     cmds:
       - actionlint
 
-  check:dco:
+  check:sign-off:
     desc: Every commit of the range BASE..HEAD carries a DCO sign-off. Defaults to origin/main..HEAD
     vars:
       BASE: '{{.BASE | default "origin/main"}}'
@@ -207,14 +207,14 @@ tasks:
     cmds:
       - "{{.ENGINE}} build --file build/release-me/Containerfile ."
 
-  check:license-headers:
+  check:licence-headers:
     desc: License header presence check for every Go, shell and Python file
     cmds:
       # The file set comes from scripts/license_files.py, shared with the CI
-      # job and check:license-spdx. An empty set fails instead of passing.
+      # job and check:licence-spdx. An empty set fails instead of passing.
       - python scripts/check_license_headers.py
 
-  check:license-spdx:
+  check:licence-spdx:
     desc: Check that the SPDX identifier of every covered file names the license in LICENSE
     cmds:
       - python scripts/check_license_spdx.py
