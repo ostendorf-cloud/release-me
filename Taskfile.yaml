@@ -46,8 +46,8 @@ tasks:
     cmds:
       - go run ./cmd/release-me {{.CLI_ARGS}}
 
-  install:docs:
-    desc: Install the packages of the documentation site from the lockfile
+  install:web:
+    desc: Install the packages of the web workspace, the documentation site and the landing page, from the lockfile
     run: once
     cmds:
       - pnpm install --frozen-lockfile
@@ -55,7 +55,7 @@ tasks:
   prepare:docs:
     desc: Generate the types and the ESLint config of the documentation site
     run: once
-    deps: [install:docs]
+    deps: [install:web]
     cmds:
       - pnpm --filter @release-me/docs exec nuxt prepare
 
@@ -73,6 +73,34 @@ tasks:
     deps: [prepare:docs]
     cmds:
       - pnpm --filter @release-me/docs exec nuxt dev --host 127.0.0.1 --port {{.DOCS_PORT}}
+
+  prepare:landing:
+    desc: Generate the types and the ESLint config of the landing page
+    run: once
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @release-me/landing exec nuxt prepare
+
+  build:landing:
+    desc: Build the landing page as static files in apps/landing/.output/public
+    run: once
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @release-me/landing exec nuxt generate
+
+  dev:landing:
+    desc: Serve the landing page with reload
+    vars:
+      LANDING_PORT: '{{.LANDING_PORT | default "3200"}}'
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @release-me/landing exec nuxt dev --host 127.0.0.1 --port {{.LANDING_PORT}}
+
+  landing:og-images:
+    desc: Draw the pictures for link previews (1200 by 630 pixels, one for each language) into apps/landing/public/og
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @release-me/landing exec node scripts/og-image.ts
 
   gitignore:sync:
     desc: Bring the managed region of .gitignore up to the newest template versions
@@ -108,6 +136,11 @@ tasks:
       - check:goreleaser
       - check:image-build
       - check:image-run
+      - check:landing-build
+      - check:landing-i18n
+      - check:landing-lint
+      - check:landing-test
+      - check:landing-typecheck
       - check:license-headers
       - check:license-spdx
       - check:markdown-lint
@@ -166,7 +199,7 @@ tasks:
 
   check:docs-i18n:
     desc: Both languages have the same pages, the front matter is complete and a translation keeps the structure
-    deps: [install:docs]
+    deps: [install:web]
     cmds:
       - pnpm --filter @release-me/docs exec node scripts/check-i18n.ts
 
@@ -190,7 +223,7 @@ tasks:
 
   check:docs-typecheck:
     desc: Type check of the scripts of the documentation app
-    deps: [install:docs]
+    deps: [install:web]
     cmds:
       - pnpm --filter @release-me/docs exec tsc -p .
 
@@ -264,6 +297,35 @@ tasks:
     cmds:
       - "{{.ENGINE}} build --file build/release-me/Containerfile --tag release-me:check ."
       - python scripts/check_image_run.py release-me:check {{.ENGINE}}
+
+  check:landing-build:
+    desc: The landing page builds as static files
+    cmds:
+      - task: build:landing
+
+  check:landing-i18n:
+    desc: Both languages of the landing page have the same keys, no key is unused and no template holds fixed text
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @release-me/landing exec node scripts/check-i18n.ts
+
+  check:landing-lint:
+    desc: ESLint of the landing page
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @release-me/landing exec eslint .
+
+  check:landing-test:
+    desc: Vitest tests of the settings, the head and the content of the landing page
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @release-me/landing exec vitest run
+
+  check:landing-typecheck:
+    desc: Type check of the landing page
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @release-me/landing exec vue-tsc --noEmit
 
   check:license-headers:
     desc: License header presence check for every Go, shell and Python file
