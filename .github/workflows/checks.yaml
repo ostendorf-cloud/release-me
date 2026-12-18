@@ -1,5 +1,8 @@
 name: checks
 
+# One written-out job per check, named like the check. Each job runs exactly
+# one task, the same one a person runs locally.
+
 on:
   push:
     branches: [main]
@@ -16,59 +19,81 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fmt:
+  action-test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:fmt
+      - run: task check:action-test
 
-  vet:
+  actions-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:actions-lint
+
+  dockerfile-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:dockerfile-lint
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:gitleaks
+
+  go-build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - name: Cache Go modules and build output
-        # Module cache avoids re-downloading dependencies, build cache keeps
-        # a recompile fast instead of starting cold.
-        #
-        # Own key, since govulncheck, test and build each cache a
-        # different module set. A miss falls back to this job's own cache
-        # first, then to the others, which still covers most packages.
+        # Every Go job has its own key: actions/cache reserves a key for
+        # whichever job saves it first, so a shared key would drop the saves of
+        # the others. A miss falls back to a sibling's cache, which still
+        # covers most packages.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: ${{ runner.os }}-vet-${{ hashFiles('go.sum', 'mise.toml') }}
+          key: ${{ runner.os }}-build-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
+            ${{ runner.os }}-build-
             ${{ runner.os }}-vet-
             ${{ runner.os }}-govulncheck-
             ${{ runner.os }}-test-
-            ${{ runner.os }}-build-
-      - run: task lint:vet
+      - run: task check:go-build
 
-  golangci:
+  go-fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:go-fmt
+
+  go-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - name: Cache Go modules, build output and golangci-lint
-        # Caches the same module and build directories as the other Go
-        # jobs, plus golangci-lint's own analysis cache.
-        #
-        # Own cache key, like vet, govulncheck, test and build each have.
-        # actions/cache reserves a key for whichever job saves it first, so
-        # a shared key across jobs would silently drop the others' saves.
-        # This job also caches the golangci-lint analysis directory the
-        # other jobs don't use, which is why none of them falls back to
-        # this key. The reverse holds though: falling back to a sibling
-        # gives this job their module and build cache without the lint
-        # directory, which is incomplete rather than wrong, and better
-        # than cold.
+        # Also caches the analysis directory of golangci-lint, which the
+        # other Go jobs do not use, so none of them falls back to this key.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
@@ -82,22 +107,130 @@ jobs:
             ${{ runner.os }}-govulncheck-
             ${{ runner.os }}-test-
             ${{ runner.os }}-build-
-      - run: task lint:golangci
+      - run: task check:go-lint
 
-  # The one job that does not call its matching task target. The license
-  # header check is centrally maintained in ostendorf-cloud/workflows, so CI
-  # calls that reusable workflow and "task lint:license" stays for local
+  # Both platforms .goreleaser.yaml ships. The CLI shells out to git and
+  # manipulates paths constantly, so darwin is tested, not assumed.
+  go-test-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-test-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-test-
+            ${{ runner.os }}-vet-
+            ${{ runner.os }}-govulncheck-
+            ${{ runner.os }}-build-
+      - run: task check:go-test
+
+  go-test-ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-test-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-test-
+            ${{ runner.os }}-vet-
+            ${{ runner.os }}-govulncheck-
+            ${{ runner.os }}-build-
+      - run: task check:go-test
+
+  go-vet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - name: Cache Go modules and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-vet-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-vet-
+            ${{ runner.os }}-govulncheck-
+            ${{ runner.os }}-test-
+            ${{ runner.os }}-build-
+      - run: task check:go-vet
+
+  go-vuln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - name: Cache Go modules and build output
+        # govulncheck type-checks every package before it builds the call
+        # graph, so it needs the same caches as the other Go jobs.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-govulncheck-${{ hashFiles('go.sum', 'mise.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-govulncheck-
+            ${{ runner.os }}-vet-
+            ${{ runner.os }}-test-
+            ${{ runner.os }}-build-
+      - run: task check:go-vuln
+
+  goreleaser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:goreleaser
+
+  # Both platforms the published image targets, each on its native runner and
+  # built without pushing, so a change that breaks one architecture fails the
+  # pull request, not the release.
+  image-build-amd64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:image-build
+
+  image-build-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:image-build
+
+  # The one job that does not run its matching task. The license header check
+  # is maintained centrally in ostendorf-cloud/workflows, so CI calls that
+  # reusable workflow and "task check:license-headers" stays for local
   # development, running the same tool with the same flags. AGENTS.md records
   # the exception under "Deviations".
   #
   # license-type and addlicense-version are left unset. The reusable workflow
-  # then checks against "apache", its fallback when neither license-type nor
-  # license-file is set, with addlicense "1.2.0", its input default. Both
-  # already match what mise.toml pins and what Taskfile.yaml passes, so
-  # spelling them out would only restate them.
+  # then checks against "apache" with addlicense "1.2.0". Both already match
+  # what mise.toml pins and what Taskfile.yaml passes.
   #
   # The file set is scripts/license-files.sh, the one place that names it.
-  # "task lint:license" and the spdx job read it from there too.
   license:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-license.yaml@v0
     with:
@@ -114,186 +247,182 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:license-spdx
+      - run: task check:license-spdx
 
-  markdownlint:
+  markdown-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:markdown
-
-  yamllint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:yaml
-
-  actionlint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:actions
-
-  goreleaser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:goreleaser
-
-  dockerfile:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:dockerfile
-
-  docker-build:
-    # Both platforms the published image targets, each on its native
-    # runner, built without pushing so a Dockerfile change that breaks
-    # one architecture fails the pull request, not the release.
-    strategy:
-      matrix:
-        platform: [linux/amd64, linux/arm64]
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-latest
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          push: false
-
-  shellcheck:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:shell
-
-  gitleaks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task lint:secrets
-
-  govulncheck:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - name: Cache Go modules and build output
-        # govulncheck loads and type-checks every package through the go
-        # toolchain before it can build the call graph, so it needs the
-        # same module and build cache as the other Go jobs.
-        #
-        # Own key, since vet, test and build each cache a different module
-        # set. A miss falls back to this job's own cache first, then to
-        # the others, which still covers most packages.
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-govulncheck-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-govulncheck-
-            ${{ runner.os }}-vet-
-            ${{ runner.os }}-test-
-            ${{ runner.os }}-build-
-      - run: task lint:vuln
-
-  test:
-    # Both platforms .goreleaser.yaml ships. The CLI shells out to git and
-    # manipulates paths constantly, so darwin is tested, not assumed.
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - name: Cache Go modules and build output
-        # Module cache avoids re-downloading dependencies, build cache keeps
-        # a recompile fast instead of starting cold. runner.os already
-        # separates the ubuntu and macos legs of this matrix into their
-        # own cache entries.
-        #
-        # Own key, since vet, govulncheck and build each cache a different
-        # module set. A miss falls back to this job's own cache first,
-        # then to the others, which still covers most packages.
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-test-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-test-
-            ${{ runner.os }}-vet-
-            ${{ runner.os }}-govulncheck-
-            ${{ runner.os }}-build-
-      - run: task test:go
-
-  action-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task test:action
-
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - name: Cache Go modules and build output
-        # Module cache avoids re-downloading dependencies, build cache keeps
-        # a recompile fast instead of starting cold.
-        #
-        # Own key, since vet, govulncheck and test each cache a different
-        # module set. A miss falls back to this job's own cache first,
-        # then to the others, which still covers most packages.
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-build-${{ hashFiles('go.sum', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-build-
-            ${{ runner.os }}-vet-
-            ${{ runner.os }}-govulncheck-
-            ${{ runner.os }}-test-
-      - run: task build
+      - run: task check:markdown-lint
 
   # Validates renovate.json the same way the license job validates the
   # license header: a shared, centrally maintained reusable workflow, not a
-  # local task target.
+  # local task.
   renovate-config:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-renovate-config.yaml@v0
+
+  shell-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:shell-lint
+
+  yaml-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:yaml-lint
+
+  # Transition jobs. The ruleset of this repository requires the names below
+  # and is managed elsewhere. Each one only reports the result of the job that
+  # replaced it, so the old name stays green while the ruleset changes. Remove
+  # them in the pull request that follows the ruleset change.
+  actionlint:
+    needs: [actions-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.actions-lint.result }}
+
+  build:
+    needs: [go-build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-build.result }}
+
+  docker-build-amd64:
+    name: docker-build (linux/amd64)
+    needs: [image-build-amd64]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.image-build-amd64.result }}
+
+  docker-build-arm64:
+    name: docker-build (linux/arm64)
+    needs: [image-build-arm64]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.image-build-arm64.result }}
+
+  dockerfile:
+    needs: [dockerfile-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.dockerfile-lint.result }}
+
+  fmt:
+    needs: [go-fmt]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-fmt.result }}
+
+  golangci:
+    needs: [go-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-lint.result }}
+
+  govulncheck:
+    needs: [go-vuln]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-vuln.result }}
+
+  markdownlint:
+    needs: [markdown-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.markdown-lint.result }}
+
+  shellcheck:
+    needs: [shell-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.shell-lint.result }}
+
+  test-macos:
+    name: test (macos-latest)
+    needs: [go-test-macos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-test-macos.result }}
+
+  test-ubuntu:
+    name: test (ubuntu-latest)
+    needs: [go-test-ubuntu]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-test-ubuntu.result }}
+
+  vet:
+    needs: [go-vet]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.go-vet.result }}
+
+  yamllint:
+    needs: [yaml-lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.yaml-lint.result }}

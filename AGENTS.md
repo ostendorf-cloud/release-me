@@ -31,13 +31,15 @@ and are not repeated here.
 
 ```sh
 task setup           # mise install
-task check           # every check, one after another
-task --list          # one target per check: lint:*, test:*, build
+task check           # every check, in parallel
+task --list          # one task per check: check:<name>
 task run -- next     # run the CLI from source
 ```
 
-- One task target per check and one CI job per target. `check` aggregates them and holds no
-  command of its own. CI calls the small targets, never `check`.
+- One task per check, named `check:<name>`, and one written-out CI job per task, named like it
+  and running exactly that task. No matrix and no aggregate job. `check` has every `check:<name>`
+  as a dependency, so they run in parallel, and holds no command of its own. CI calls the small
+  tasks, never `check`.
 
 ## Constraints
 
@@ -66,11 +68,11 @@ task run -- next     # run the CLI from source
 
 Two checks enforce it, and neither replaces the other:
 
-- `lint:license` runs `addlicense -check`. It fails a file that has no license header at all. It
-  accepts any file that already holds a header, whatever the license, holder or year: a file
+- `check:license-headers` runs `addlicense -check`. It fails a file that has no license header
+  at all. It accepts any file that already holds a header, whatever the license, holder or year: a file
   with only `// SPDX-License-Identifier: Elastic-2.0` passes it. It skips generated Go files,
   the ones marked `// Code generated ... DO NOT EDIT.`.
-- `lint:license-spdx` runs `scripts/check-license-spdx.sh`. It reads the license from the
+- `check:license-spdx` runs `scripts/check-license-spdx.sh`. It reads the license from the
   opening lines of `LICENSE` and compares it with the `SPDX-License-Identifier` line in the
   first 5 lines of every covered file. It fails a wrong or missing identifier. It also fails
   when `LICENSE` is swapped and the headers are not. It does not read the copyright holder or
@@ -103,8 +105,8 @@ excluded. A symlink to a source file is covered by neither check.
   carry no header. That is a decision, not an oversight.
 - A new file type that should carry a header is added in `scripts/license-files.sh` only. The
   CI `license` job calls that script, so the file set cannot drift between the checks.
-- No file is generated today. The day one arrives, `lint:license` skips it and
-  `lint:license-spdx` fails it. Then either give the generator the header line, or exclude
+- No file is generated today. The day one arrives, `check:license-headers` skips it and
+  `check:license-spdx` fails it. Then either give the generator the header line, or exclude
   the file in `scripts/license-files.sh` with a comment that says why.
 - `scripts/check-license-spdx_test.sh` runs both directions on scratch copies. A wrong header
   fails. A swapped `LICENSE` fails.
@@ -122,10 +124,12 @@ excluded. A symlink to a source file is covered by neither check.
 
 - The `license` job in `.github/workflows/checks.yaml` calls
   `ostendorf-cloud/workflows/.github/workflows/reusable-license.yaml` instead of
-  `task lint:license`, the one CI job that does not call its matching task target. The check is
-  shared infrastructure now, maintained in one place for every repository in the organisation.
-  `task lint:license` stays for local development and runs the same tool with the same flags
-  over the same files, listed by `scripts/license-files.sh`.
+  `task check:license-headers`, the one CI job that does not call its matching task. The check
+  is shared infrastructure now, maintained in one place for every repository in the
+  organisation. `task check:license-headers` stays for local development and runs the same
+  tool with the same flags over the same files, listed by `scripts/license-files.sh`.
+- The same holds for the `renovate-config` job, which calls the shared
+  `reusable-renovate-config.yaml`, and for the `signoff` job of `dco.yaml`.
 
 - `scripts/check-dco.sh` and its test stay in this repository although
   `.github/workflows/dco.yaml` only calls the shared `reusable-dco.yaml`. That reusable workflow
