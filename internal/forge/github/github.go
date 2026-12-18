@@ -330,7 +330,7 @@ func (f *Forge) CommitSignature(ctx context.Context, owner, repo, sha string) (f
 //
 // The "force-tag-creation: false" path therefore does not rely on the
 // assumption holding. A published release whose tag never appeared is
-// caught by unpublishedDeferredRelease in cmd/release-me, which holds the
+// caught by unpublishedDeferredRelease in internal/cli, which holds the
 // next release pull request back and names the missing tag instead of
 // releasing the same version a second time.
 func (f *Forge) CreateRelease(

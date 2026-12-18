@@ -155,7 +155,7 @@ var DefaultHiddenTypes = []string{"chore", "docs", "ci", "style", "refactor", "t
 
 // The changelog source modes "changelog-source" accepts, top level and per
 // component. See internal/history for what each mode reads and
-// cmd/release-me for how each is assembled into changelog entries.
+// internal/cli for how each is assembled into changelog entries.
 const (
 	// ChangelogSourceFirstParent reads the first parent history: a merge
 	// commit is one entry with its pull request title, a direct commit
