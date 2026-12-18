@@ -63,6 +63,8 @@ func RenderComponents(layout Layout, components []ComponentChangelog) string {
 			parts = append(parts, "<details><summary>"+c.Name+" v"+c.Version+"</summary>\n\n"+section+"\n\n</details>")
 		case LayoutCompact:
 			parts = append(parts, "#### "+c.Name+"\n\n"+section)
+		case LayoutHeadings:
+			fallthrough
 		default:
 			parts = append(parts, "## "+c.Name+"\n\n"+shiftHeadings(section, 1))
 		}
@@ -220,7 +222,8 @@ func ParseComponents(changelogText string) (preamble string, components []Compon
 			if isComponentHeading(line) {
 				name, opens = headingsComponent.FindStringSubmatch(line)[1], true
 			}
-		default:
+		case LayoutDetails, LayoutCompact:
+			// LayoutDetails never reaches here: its loop above returns.
 			if m := compactComponent.FindStringSubmatch(line); m != nil {
 				name, opens = m[1], true
 			}
