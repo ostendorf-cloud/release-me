@@ -26,7 +26,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -34,5 +33,8 @@ concurrency:
 
 jobs:
   signoff:
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-dco.yaml@v0
     secrets: inherit
