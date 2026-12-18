@@ -101,8 +101,8 @@ var Strategies = []Strategy{
 }
 
 // fixedBump returns the bump an always-bump strategy gives every release.
-// ok is false for the three strategies that have no fixed bump, which the
-// default arm returns together: StrategyDefault and
+// ok is false for the three strategies that have no fixed bump, which one
+// empty arm lists together: StrategyDefault and
 // StrategyDependencyManifest both bump by the changes, and
 // StrategyServicePack never reaches here, since Next returns its service
 // pack of the last version before asking.
@@ -114,9 +114,9 @@ func (s Strategy) fixedBump() (bump Bump, ok bool) {
 		return BumpMinor, true
 	case StrategyAlwaysBumpMajor:
 		return BumpMajor, true
-	default:
-		return BumpNone, false
+	case StrategyDefault, StrategyServicePack, StrategyDependencyManifest:
 	}
+	return BumpNone, false
 }
 
 // The reasons a forced Result names, and the Source of a Refusal.
