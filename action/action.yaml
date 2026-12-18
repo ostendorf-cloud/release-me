@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: release-me
 description: >-
   Download release-me and run it against this repository. The runner needs Python 3.9 or newer

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 version: "3"
 
 vars:
@@ -112,12 +113,19 @@ tasks:
     cmds:
       - golangci-lint fmt
 
+  fix:license-headers:
+    desc: Add the missing SPDX line to every source file, in the comment style of its type
+    cmds:
+      - python scripts/check_license_headers.py --fix
+
   check:
     desc: Every check, in parallel
     deps:
       - check:action-test
       - check:actions-lint
-      - check:dco
+      - check:commit-signatures
+      - check:commit-signoff
+      - check:commit-subjects
       - check:dockerfile-lint
       - check:docs-build
       - check:docs-i18n
@@ -174,13 +182,26 @@ tasks:
     cmds:
       - actionlint
 
-  check:dco:
-    desc: Every commit of the range BASE..HEAD carries a DCO sign-off. Defaults to origin/main..HEAD
+  check:commit-signatures:
+    desc: GitHub reports every commit of the pull request as verified. Skipped outside a pull request
+    cmds:
+      - python scripts/check_commit_signatures.py
+
+  check:commit-signoff:
+    desc: Every commit of a range has a Signed-off-by line, by default origin/main to HEAD
     vars:
       BASE: '{{.BASE | default "origin/main"}}'
       HEAD: '{{.HEAD | default "HEAD"}}'
     cmds:
-      - python scripts/check_dco.py --git "{{.BASE}}" "{{.HEAD}}"
+      - python scripts/check_commits.py signoff "{{.BASE}}" "{{.HEAD}}"
+
+  check:commit-subjects:
+    desc: Every commit of a range has a Conventional Commit subject, by default origin/main to HEAD
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+      HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - python scripts/check_commits.py subjects "{{.BASE}}" "{{.HEAD}}"
 
   check:dockerfile-lint:
     desc: Containerfile lint
@@ -328,14 +349,12 @@ tasks:
       - pnpm --filter @release-me/landing exec vue-tsc --noEmit
 
   check:license-headers:
-    desc: License header presence check for every Go, shell and Python file
+    desc: Every source file starts with an SPDX line. The file set is scripts/license_files.py
     cmds:
-      # The file set comes from scripts/license_files.py, shared with the CI
-      # job and check:license-spdx. An empty set fails instead of passing.
       - python scripts/check_license_headers.py
 
   check:license-spdx:
-    desc: Check that the SPDX identifier of every covered file names the license in LICENSE
+    desc: The SPDX identifier of every source file is the license in LICENSE
     cmds:
       - python scripts/check_license_spdx.py
 

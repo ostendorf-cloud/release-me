@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: checks
 
 # One written-out job per check, named like the check. Each job runs exactly
@@ -136,9 +137,26 @@ jobs:
           fail-on-severity: moderate
           license-check: false
 
-  # Every commit of the pull request carries a sign-off. The job reads the range from the checkout,
-  # so it needs the whole history and no token.
-  dco:
+  # GitHub reports every commit of the pull request as verified. The job asks the API, so it
+  # needs no history. On a push to the default branch the script passes without a request.
+  commit-signatures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:commit-signatures
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Every commit of the pull request has a Signed-off-by line. The job reads the range from the
+  # checkout, so it needs the whole history and no token.
+  commit-signoff:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -148,10 +166,39 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-      - run: task check:dco
+      - run: task check:commit-signoff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # Every commit of the pull request has a Conventional Commit subject. Same checkout as above.
+  commit-subjects:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:commit-subjects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # The ruleset of this repository still requires the name dco. This job only reports the
+  # result of commit-signoff. Remove it with the ruleset change.
+  dco:
+    needs: [commit-signoff]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.commit-signoff.result }}
 
   dockerfile-lint:
     runs-on: ubuntu-latest

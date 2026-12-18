@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 mode: site
 
 # The documentation layer writes the origin of the site into these files and leaves out the base path.
