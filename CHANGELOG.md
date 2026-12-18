@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.7.0](https://github.com/ostendorf-cloud/release-me/compare/v0.6.0...v0.7.0) (2026-12-18)
+
+### Features
+
+- sign off the release commit ([#251](https://github.com/ostendorf-cloud/release-me/pull/251))
+
+### Bug Fixes
+
+- **ci:** the action jobs pass on a release pull request ([#250](https://github.com/ostendorf-cloud/release-me/pull/250))
+- known advisories and the code scanning alert ([#244](https://github.com/ostendorf-cloud/release-me/pull/244))
+- publish the release branch without a credential in the checkout ([#224](https://github.com/ostendorf-cloud/release-me/pull/224))
+- **deps:** update module github.com/yuin/goldmark/v2 to v2.2.0 ([#222](https://github.com/ostendorf-cloud/release-me/pull/222))
+- **deps:** update module github.com/yuin/goldmark/v2 to v2.1.17 ([#214](https://github.com/ostendorf-cloud/release-me/pull/214))
+
 ## [v0.6.0](https://github.com/ostendorf-cloud/release-me/compare/v0.5.3...v0.6.0) (2026-12-05)
 
 ### Features
