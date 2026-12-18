@@ -1,5 +1,5 @@
 # region gitignore-sync
-# stacks: core, agents, git, go, mise, dotenv, macos
+# stacks: core, agents, git, go, python, dotenv, macos, mise
 # ─────────────────────────────────────────
 
 # region core@v1
@@ -32,16 +32,14 @@
 *.prof
 # endregion
 
-# region mise@v1
-.mise.*.local.toml
-.mise.local.toml
-mise.*.local.toml
-mise.local.toml
-**/.mise/*.local.toml
-**/mise/*.local.toml
-**/mise/conf.d/*.local.toml
-mise.local.lock
-mise.*.local.lock
+# region python@v1
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 # endregion
 
 # region dotenv@v1
@@ -69,6 +67,18 @@ Network Trash Folder
 Temporary Items
 .apdisk
 *.icloud
+# endregion
+
+# region mise@v1
+.mise.*.local.toml
+.mise.local.toml
+mise.*.local.toml
+mise.local.toml
+**/.mise/*.local.toml
+**/mise/*.local.toml
+**/mise/conf.d/*.local.toml
+mise.local.lock
+mise.*.local.lock
 # endregion
 
 # endregion

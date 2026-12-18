@@ -29,6 +29,70 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:action-test
 
+  # The one check job without a task: it runs the composite action of this
+  # checkout, the way a consumer does, in dry-run mode, which writes nothing.
+  # The first job downloads the release named by the VERSION file, so it
+  # covers version resolution, the platform, the download, the checksum and
+  # the extraction. The second builds release-me from the checkout.
+  action-run-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Show the system Python the action runs with
+        run: command -v python3 && python3 --version
+      - uses: ./action
+        with:
+          token: ${{ github.token }}
+          dry-run: "true"
+          verbose: "true"
+
+  # The same run on macOS, whose own python3 is the oldest the action supports.
+  action-run-release-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Show the system Python the action runs with
+        run: command -v python3 && python3 --version
+      - uses: ./action
+        with:
+          token: ${{ github.token }}
+          dry-run: "true"
+          verbose: "true"
+
+  action-run-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Show the system Python the action runs with
+        run: command -v python3 && python3 --version
+      - uses: ./action
+        with:
+          token: ${{ github.token }}
+          version: source
+          dry-run: "true"
+          verbose: "true"
+
   actions-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -280,11 +344,31 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:markdown-lint
 
+  python-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:python-lint
+
   # Validates renovate.json the same way the license job validates the
   # license header: a shared, centrally maintained reusable workflow, not a
   # local task.
   renovate-config:
     uses: ostendorf-cloud/workflows/.github/workflows/reusable-renovate-config.yaml@v0
+
+  scripts-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+      - run: task check:scripts-test
 
   shell-lint:
     runs-on: ubuntu-latest
