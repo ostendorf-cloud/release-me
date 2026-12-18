@@ -302,7 +302,9 @@ tasks:
   check:go-test:
     desc: Go tests with the race detector, each test run twice, with the coverage of each package
     cmds:
-      - go test -race -count=2 -cover ./...
+      # The timeout is above go's default of 10 minutes, since the CLI tests start git
+      # thousands of times and Windows starts a process slowly.
+      - go test -race -count=2 -timeout 40m -cover ./...
 
   check:go-vuln:
     desc: Known vulnerabilities in the module's dependencies and the toolchain

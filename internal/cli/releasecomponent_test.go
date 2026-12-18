@@ -536,7 +536,9 @@ func TestAttributionReadsEachMergesSubCommitsOnce(t *testing.T) {
 		t.Fatalf("subCommits() = %+v, want the one branch commit", first)
 	}
 	// A second read never reaches git: with the repository gone, only the
-	// memoised sub commits can answer.
+	// memoised sub commits can answer. Windows refuses to remove the working
+	// directory of the process, so the test leaves it first.
+	t.Chdir(t.TempDir())
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatalf("remove the repository: %v", err)
 	}

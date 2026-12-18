@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +17,16 @@ import (
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 	"github.com/ostendorf-cloud/release-me/internal/forge/forgetest"
 )
+
+// remoteNames are the names of the remote directories the tests build. A colon
+// cannot be part of a Windows file name, so the user:token form runs elsewhere.
+func remoteNames() []string {
+	names := []string{"private-token"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "user:private-token@remote")
+	}
+	return names
+}
 
 type interleavedCommitForge struct {
 	forge.Forge
@@ -168,7 +179,7 @@ func TestPreparedCommitFetchErrorsNeverExposeTheRemote(t *testing.T) {
 }
 
 func TestPreparedCommitPushErrorsNeverExposeTheRemote(t *testing.T) {
-	for _, name := range []string{"private-token", "user:private-token@remote"} {
+	for _, name := range remoteNames() {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := newPRRepo(t)
 			remote := filepath.Join(t.TempDir(), name)

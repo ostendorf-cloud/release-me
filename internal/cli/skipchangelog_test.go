@@ -24,12 +24,20 @@ func TestDoPRLeavesTheChangelogAloneWithSkipChangelog(t *testing.T) {
 		configYAML string
 		// version is a version file bumped alongside, "" for none.
 		version string
+		// autocrlf turns core.autocrlf on, as git for Windows does by default.
+		autocrlf bool
 	}{
 		{name: "with no file to bump the release commit is empty", configYAML: "skip-changelog: true\n"},
 		{
 			name:       "a file to bump is still bumped",
 			configYAML: "skip-changelog: true\nfiles:\n  - path: version.txt\n",
 			version:    "0.1.0 # release-me: version\n",
+		},
+		{
+			name:       "a file to bump keeps its line endings with core.autocrlf on",
+			configYAML: "skip-changelog: true\nfiles:\n  - path: version.txt\n",
+			version:    "0.1.0 # release-me: version\n",
+			autocrlf:   true,
 		},
 	}
 	for _, tc := range cases {
@@ -42,6 +50,9 @@ func TestDoPRLeavesTheChangelogAloneWithSkipChangelog(t *testing.T) {
 			}
 			tagRepo(t, dir)
 			commitEntry(t, dir, "feat: add the widget")
+			if tc.autocrlf {
+				runGit(t, dir, "config", "core.autocrlf", "true")
+			}
 
 			cfg, err := config.Load(filepath.Join(dir, "release-me.yaml"))
 			if err != nil {

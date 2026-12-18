@@ -948,7 +948,10 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 	}
 	plan := &releasePlan{dir: dir, tmp: tmp}
 
-	if err := gitRun(ctx, dir, "worktree", "add", "--detach", "--quiet", tmp, "HEAD"); err != nil {
+	// The worktree holds the bytes of the repository, whatever core.autocrlf says. With
+	// it on, as git for Windows sets it by default, the files would read back with CRLF
+	// endings and the release commit would write them to the repository that way.
+	if err := gitRun(ctx, dir, "-c", "core.autocrlf=false", "worktree", "add", "--detach", "--quiet", tmp, "HEAD"); err != nil {
 		_ = os.RemoveAll(tmp)
 		return nil, fmt.Errorf("release-me: add worktree: %w", err)
 	}
