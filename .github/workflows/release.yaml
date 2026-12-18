@@ -18,6 +18,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The app token does the work, the token of the workflow needs nothing.
+    permissions: {}
     # The label list is release-me.yaml's defaults, spelled out: the condition
     # cannot read the configuration.
     if: >-
@@ -36,6 +38,11 @@ jobs:
           client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
 
+      # No "persist-credentials: false" on the two checkouts of this workflow
+      # yet. The pinned release-me below is the last released version, and it
+      # still pushes the release branch with the credential the checkout
+      # persists. The line follows once a released release-me publishes the
+      # branch without it, and the pin moves to that version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -77,6 +84,7 @@ jobs:
   comment:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions: {}
     # Every other filter, the release pull request's own labels included,
     # is the comment command's own job: nothing here reads release-me.yaml,
     # so the mention and the label names stay unchecked until it runs.
