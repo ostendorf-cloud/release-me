@@ -18,6 +18,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The app token does the work, the token of the workflow needs nothing.
+    permissions: {}
     # The label list is release-me.yaml's defaults, spelled out: the condition
     # cannot read the configuration.
     if: >-
@@ -77,6 +79,7 @@ jobs:
   comment:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions: {}
     # Every other filter, the release pull request's own labels included,
     # is the comment command's own job: nothing here reads release-me.yaml,
     # so the mention and the label names stay unchecked until it runs.

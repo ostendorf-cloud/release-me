@@ -128,6 +128,8 @@ excluded. A symlink to a source file is covered by neither check.
   is shared infrastructure now, maintained in one place for every repository in the
   organisation. `task check:license-headers` stays for local development and runs the same
   tool with the same flags over the same files, listed by `scripts/license-files.sh`.
+- The `dependency-review` job runs an action, not a task: it reads the dependency graph of
+  GitHub on pull requests only, so there is nothing a task could run locally.
 - The same holds for the `renovate-config` job, which calls the shared
   `reusable-renovate-config.yaml`, and for the `signoff` job of `dco.yaml`.
 
