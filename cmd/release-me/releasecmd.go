@@ -4,13 +4,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
-	"os/exec"
 	"slices"
 	"strings"
 
@@ -31,7 +29,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 
 	out := &runOutputs{}
 	ctx := withOutputs(context.Background(), out)
-	dir, cfg, f, logger, err := setup(ctx, stderr, verbose)
+	ctx, dir, cfg, f, logger, err := setup(ctx, stderr, verbose)
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1
@@ -327,7 +325,7 @@ func deleteReleaseBranches(
 			fmt.Fprintf(stdout, "would delete release branch %s\n", branch)
 			continue
 		}
-		if err := gitRun(ctx, dir, "push", "--force-with-lease=refs/heads/"+branch+":"+tip, "origin", ":refs/heads/"+branch); err != nil {
+		if err := deleteRemoteBranch(ctx, dir, branch, tip); err != nil {
 			logger.Warn("release branch kept: delete it, the release itself succeeded", "head", branch, "number", number, "error", err)
 			continue
 		}
@@ -350,18 +348,13 @@ func remoteBranches(ctx context.Context, dir string, patterns ...string) (map[st
 	for _, p := range patterns {
 		refs = append(refs, "refs/heads/"+p)
 	}
-	//nolint:gosec // pushURL comes from the repository's own git remote config and refs from configured branch names, neither is externally supplied
-	cmd := exec.CommandContext(ctx, "git", append([]string{"ls-remote", "--heads", pushURL}, refs...)...)
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	stdout, stderr, err := runRemoteGit(ctx, dir, pushURL, append([]string{"ls-remote", "--heads", pushURL}, refs...)...)
+	if err != nil {
 		return nil, fmt.Errorf("git ls-remote --heads origin %s: %w: %s",
-			strings.Join(refs, " "), err, strings.ReplaceAll(strings.TrimSpace(stderr.String()), pushURL, "origin"))
+			strings.Join(refs, " "), err, scrubRemote(ctx, stderr, pushURL))
 	}
 	branches := make(map[string]string)
-	for _, line := range strings.Split(stdout.String(), "\n") {
+	for _, line := range strings.Split(stdout, "\n") {
 		sha, ref, ok := strings.Cut(line, "\t")
 		if !ok {
 			continue
@@ -369,4 +362,18 @@ func remoteBranches(ctx context.Context, dir string, patterns ...string) (map[st
 		branches[strings.TrimPrefix(ref, "refs/heads/")] = sha
 	}
 	return branches, nil
+}
+
+// deleteRemoteBranch deletes branch on origin while it still is at tip: the
+// push carries a lease on it, so a writer that moved the branch keeps it.
+func deleteRemoteBranch(ctx context.Context, dir, branch, tip string) error {
+	pushURL, err := gitOutput(ctx, dir, "remote", "get-url", "--push", "origin")
+	if err != nil {
+		return fmt.Errorf("resolve publication remote: %w", err)
+	}
+	_, stderr, err := runRemoteGit(ctx, dir, pushURL, "push", "--force-with-lease=refs/heads/"+branch+":"+tip, "origin", ":refs/heads/"+branch)
+	if err != nil {
+		return fmt.Errorf("delete branch %s on origin: %w: %s", branch, err, scrubRemote(ctx, stderr, pushURL))
+	}
+	return nil
 }

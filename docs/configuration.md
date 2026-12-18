@@ -1135,8 +1135,16 @@ when the forge is GitLab and the key is left out. It governs every API call, the
 commit `pr` creates included, so the kind of token decides whether GitHub signs that commit:
 see [signed release commits](commands.md#signed-release-commits). GitLab counts a commit the
 REST API creates as a web based commit and signs it only where web based commit signing is on
-for the project or its group. Reading and publishing the release branch go through the git
-credentials the checkout's `origin` remote already carries.
+for the project or its group. Reading and publishing the release branch run `git fetch`,
+`git ls-remote` and `git push` against the `origin` remote's push URL, and release-me gives each
+of them the same token, for an HTTPS remote on the forge's own host: GitHub's `github.com`, the
+GitLab instance's host. The token goes in a one shot git configuration passed through the
+environment of that single command, never in an argument, a file or the repository's
+configuration, and the checkout keeps no trace of it. So a checkout with
+`persist-credentials: false` needs nothing else, and one that persists its own credential works
+too: the token replaces that credential for these commands. An SSH or local remote, or an HTTPS
+remote on another host, gets no token and uses whatever git is set up with, such as an SSH key
+or a credential helper.
 
 A `token-env` the file names is always honoured, on GitLab too, `GITHUB_TOKEN` included. Only a
 file that leaves the key out gets the forge's own default.

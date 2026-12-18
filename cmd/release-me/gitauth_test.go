@@ -1,0 +1,213 @@
+// Copyright 2026 Simon Ostendorf
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"encoding/base64"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const testToken = "ghs_Zk3Qm9vT2pLx7WnB4dRf8YcH1aJ6sUe0"
+
+// newTokenOnlyRemote serves a bare repository over smart HTTP, the way a
+// forge does, and answers 401 to every request that does not carry the
+// token as HTTP basic authentication. It returns the repository's URL, the
+// bare directory and a checkout whose origin is that URL, with no
+// credential helper and no persisted header anywhere git looks.
+func newTokenOnlyRemote(t *testing.T) (url, bare, dir string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	root := t.TempDir()
+	bare = filepath.Join(root, "repo.git")
+	runGit(t, root, "init", "-q", "--bare", "-b", "main", bare)
+	runGit(t, bare, "config", "http.receivepack", "true")
+
+	execPath := strings.TrimSpace(gitOut(t, root, "--exec-path"))
+	backend := filepath.Join(execPath, "git-http-backend")
+	if _, err := exec.LookPath(backend); err != nil {
+		t.Skipf("git http-backend is not available: %v", err)
+	}
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testToken))
+	cgiHandler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.EqualFold(r.Header.Get("Authorization"), want) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="forge"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		cgiHandler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	url = srv.URL + "/repo.git"
+
+	dir = t.TempDir()
+	runGit(t, dir, "init", "-q", "-b", "main")
+	runGit(t, dir, "config", "user.name", "release-me tests")
+	runGit(t, dir, "config", "user.email", "release-me-tests@example.com")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	runGit(t, dir, "remote", "add", "origin", url)
+	return url, bare, dir
+}
+
+func tokenCtx(t *testing.T, url string, token string) gitAuth {
+	t.Helper()
+	host := strings.TrimPrefix(url, "http://")
+	host, _, _ = strings.Cut(host, "/")
+	return gitAuth{host: host, user: "x-access-token", token: token}
+}
+
+func TestRemoteOperationsAuthenticateWithTheTokenAlone(t *testing.T) {
+	url, bare, dir := newTokenOnlyRemote(t)
+	commitWithIdentity(t, dir, "chore: release 1.2.0")
+	sha := gitOut(t, dir, "rev-parse", "HEAD")
+	configBefore, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The release commit exists on the remote already, as the API makes it.
+	runGit(t, dir, "-c", "http.extraHeader=Authorization: basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testToken)),
+		"push", "-q", url, sha+":refs/heads/seed")
+
+	ctx := withGitAuth(t.Context(), tokenCtx(t, url, testToken))
+
+	if err := publishReleaseCommit(ctx, dir, "release-me/main", sha, ""); err != nil {
+		t.Fatalf("publish without a persisted credential: %v", err)
+	}
+	if got := bareBranchSHA2(t, bare, "release-me/main"); got != sha {
+		t.Fatalf("release branch = %s, want %s", got, sha)
+	}
+
+	heads, err := remoteBranches(ctx, dir, "release-me/*")
+	if err != nil || heads["release-me/main"] != sha {
+		t.Fatalf("remoteBranches = %v, %v, want release-me/main at %s", heads, err, sha)
+	}
+
+	if err := deleteRemoteBranch(ctx, dir, "release-me/main", sha); err != nil {
+		t.Fatalf("delete without a persisted credential: %v", err)
+	}
+	if heads, err := remoteBranches(ctx, dir, "release-me/*"); err != nil || len(heads) != 0 {
+		t.Fatalf("branch still on the remote after the delete: %v, %v", heads, err)
+	}
+
+	configAfter, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(configBefore) != string(configAfter) {
+		t.Fatalf("the repository configuration changed:\n%s\n--- after ---\n%s", configBefore, configAfter)
+	}
+}
+
+func TestRemoteOperationsFailWithoutAnyCredential(t *testing.T) {
+	url, _, dir := newTokenOnlyRemote(t)
+	commitWithIdentity(t, dir, "chore: release 1.2.0")
+	_ = url
+	if _, err := remoteBranches(t.Context(), dir, "release-me/*"); err == nil {
+		t.Fatal("ls-remote succeeded without any credential")
+	}
+}
+
+func TestPersistedCheckoutCredentialDoesNotBreakTheToken(t *testing.T) {
+	url, bare, dir := newTokenOnlyRemote(t)
+	commitWithIdentity(t, dir, "chore: release 1.2.0")
+	sha := gitOut(t, dir, "rev-parse", "HEAD")
+	good := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+testToken))
+	runGit(t, dir, "-c", "http.extraHeader="+good, "push", "-q", url, sha+":refs/heads/seed")
+
+	// What actions/checkout writes with persist-credentials: true, here
+	// with a different token than the one release-me gets.
+	stale := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:ghs_stale"))
+	runGit(t, dir, "config", "http."+strings.TrimSuffix(url, "/repo.git")+"/.extraheader", stale)
+
+	ctx := withGitAuth(t.Context(), tokenCtx(t, url, testToken))
+	if err := publishReleaseCommit(ctx, dir, "release-me/main", sha, ""); err != nil {
+		t.Fatalf("publish with a stale persisted header: %v", err)
+	}
+	if got := bareBranchSHA2(t, bare, "release-me/main"); got != sha {
+		t.Fatalf("release branch = %s, want %s", got, sha)
+	}
+}
+
+func TestTokenDoesNotLeakIntoErrors(t *testing.T) {
+	url, _, dir := newTokenOnlyRemote(t)
+	commitWithIdentity(t, dir, "chore: release 1.2.0")
+	sha := gitOut(t, dir, "rev-parse", "HEAD")
+
+	// A wrong token is rejected by the forge: every error git gives back
+	// must still be free of the token, its encoded form and the URL.
+	secret := "ghs_NeverShownAnywhere0123456789abcd"
+	ctx := withGitAuth(t.Context(), tokenCtx(t, url, secret))
+	t.Setenv("GIT_TRACE_CURL", "0")
+
+	encoded := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + secret))
+	var errs []error
+	_, err := remoteBranches(ctx, dir, "release-me/*")
+	errs = append(errs, err)
+	errs = append(errs, publishReleaseCommit(ctx, dir, "release-me/main", sha, ""))
+	errs = append(errs, deleteRemoteBranch(ctx, dir, "release-me/main", sha))
+	for i, err := range errs {
+		if err == nil {
+			t.Fatalf("operation %d succeeded with a rejected token", i)
+		}
+		for _, leak := range []string{secret, encoded, url} {
+			if strings.Contains(err.Error(), leak) {
+				t.Errorf("operation %d error leaks %q: %v", i, leak, err)
+			}
+		}
+	}
+	if got := scrubRemote(ctx, "Authorization: basic "+encoded+" and "+secret+" at "+url, url); strings.Contains(got, secret) || strings.Contains(got, encoded) || strings.Contains(got, url) {
+		t.Errorf("scrubRemote left a secret in %q", got)
+	}
+}
+
+func TestRemoteGitEnvKeepsTheTokenOutOfArgumentsAndOtherHosts(t *testing.T) {
+	ctx := withGitAuth(t.Context(), gitAuth{host: "github.com", user: "x-access-token", token: testToken})
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.abbrev")
+	t.Setenv("GIT_CONFIG_VALUE_0", "12")
+
+	for _, other := range []string{
+		"git@github.com:owner/repo.git",
+		"https://example.com/owner/repo.git",
+		"https://github.com.evil.example/owner/repo.git",
+		"/srv/git/repo.git",
+	} {
+		if env := remoteGitEnv(ctx, other); env != nil {
+			t.Errorf("remoteGitEnv(%q) carries credentials", other)
+		}
+	}
+	if env := remoteGitEnv(t.Context(), "https://github.com/owner/repo.git"); env != nil {
+		t.Error("remoteGitEnv without a token carries credentials")
+	}
+
+	env := remoteGitEnv(ctx, "https://github.com/owner/repo.git")
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	for _, want := range []string{
+		"\nGIT_CONFIG_COUNT=3\n",
+		"\nGIT_CONFIG_KEY_0=core.abbrev\n",
+		"\nGIT_CONFIG_KEY_1=http.https://github.com/.extraHeader\n",
+		"\nGIT_CONFIG_VALUE_1=\n",
+		"\nGIT_CONFIG_KEY_2=http.https://github.com/.extraHeader\n",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("environment lacks %q", strings.TrimSpace(want))
+		}
+	}
+}
+
+func bareBranchSHA2(t *testing.T, bare, branch string) string {
+	t.Helper()
+	return strings.TrimSpace(gitOut(t, bare, "rev-parse", "refs/heads/"+branch))
+}
