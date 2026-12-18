@@ -103,9 +103,18 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:actions-lint
 
-  # The job dependency-review of the skill code-scanning goes here once the
-  # dependency graph of the repository is enabled: the action fails with
-  # "Forbidden" without it.
+  # The one job without a task: see the skill code-scanning.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: moderate
+          license-check: false
 
   dockerfile-lint:
     runs-on: ubuntu-latest
