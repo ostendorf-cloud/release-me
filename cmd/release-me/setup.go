@@ -34,27 +34,27 @@ var (
 
 // setup resolves the repository root, loads release-me.yaml from it and
 // builds the forge the configured "forge" key or the origin remote names.
-func setup(ctx context.Context, stderr io.Writer, verbose bool) (root string, cfg config.Config, f forge.Forge, logger *slog.Logger, err error) {
+func setup(ctx context.Context, stderr io.Writer, verbose bool) (_ context.Context, root string, cfg config.Config, f forge.Forge, logger *slog.Logger, err error) {
 	logger = newLogger(stderr, verbose)
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: working directory: %w", err)
+		return ctx, "", config.Config{}, nil, logger, fmt.Errorf("release-me: working directory: %w", err)
 	}
 
 	root, err = history.Root(ctx, cwd)
 	if err != nil {
-		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: repository root: %w", err)
+		return ctx, "", config.Config{}, nil, logger, fmt.Errorf("release-me: repository root: %w", err)
 	}
 
 	cfg, err = config.Load(filepath.Join(root, "release-me.yaml"))
 	if err != nil {
-		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: %w", err)
+		return ctx, "", config.Config{}, nil, logger, fmt.Errorf("release-me: %w", err)
 	}
 
 	name, reason, err := resolveForgeName(ctx, root, cfg.Forge)
 	if err != nil {
-		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: %w", err)
+		return ctx, "", config.Config{}, nil, logger, fmt.Errorf("release-me: %w", err)
 	}
 	logger.Debug("resolved forge", "forge", name, "reason", reason)
 
@@ -64,13 +64,13 @@ func setup(ctx context.Context, stderr io.Writer, verbose bool) (root string, cf
 
 	baseURL, err := resolveBaseURL(ctx, root, name, cfg.BaseURL, os.Getenv)
 	if err != nil {
-		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: forge: %w", err)
+		return ctx, "", config.Config{}, nil, logger, fmt.Errorf("release-me: forge: %w", err)
 	}
 	built, err := buildForge(name, baseURL, token)
 	if err != nil {
-		return "", config.Config{}, nil, logger, fmt.Errorf("release-me: forge: %w", err)
+		return ctx, "", config.Config{}, nil, logger, fmt.Errorf("release-me: forge: %w", err)
 	}
-	return root, cfg, withChangelogHost(cfg, built), logger, nil
+	return withGitAuth(ctx, remoteAuth(name, baseURL, token)), root, cfg, withChangelogHost(cfg, built), logger, nil
 }
 
 // resolveForgeName picks "github" or "gitlab": the configured forge key
@@ -194,4 +194,23 @@ func originRemoteHost(ctx context.Context, dir string) (string, error) {
 	}
 	// The URL is never quoted: in GitLab CI it carries the job token.
 	return "", errors.New("origin remote is neither an SSH nor an HTTPS URL")
+}
+
+// remoteAuth names the host the forge token may be sent to for git's own
+// remote operations, and the user name the forge pairs it with: GitHub
+// takes x-access-token, GitLab oauth2. A GitLab forge without a base URL
+// is the default instance.
+func remoteAuth(forgeName, baseURL, token string) gitAuth {
+	switch forgeName {
+	case "github":
+		return gitAuth{host: "github.com", user: "x-access-token", token: token}
+	case "gitlab":
+		if baseURL == "" {
+			baseURL = forgegitlab.DefaultBaseURL
+		}
+		if u, err := url.Parse(baseURL); err == nil {
+			return gitAuth{host: u.Host, user: "oauth2", token: token}
+		}
+	}
+	return gitAuth{}
 }

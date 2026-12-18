@@ -40,7 +40,7 @@ func runComment(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ctx := context.Background()
-	dir, cfg, f, logger, err := setup(ctx, stderr, flags.verbose)
+	ctx, dir, cfg, f, logger, err := setup(ctx, stderr, flags.verbose)
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1

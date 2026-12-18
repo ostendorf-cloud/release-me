@@ -49,7 +49,7 @@ func runPR(args []string, stdout, stderr io.Writer) int {
 
 	out := &runOutputs{}
 	ctx := withOutputs(context.Background(), out)
-	dir, cfg, f, logger, err := setup(ctx, stderr, verbose)
+	ctx, dir, cfg, f, logger, err := setup(ctx, stderr, verbose)
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1
@@ -1026,7 +1026,7 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 	if err != nil {
 		return false
 	}
-	if err := gitRun(ctx, tmp, "fetch", "--quiet", pushURL, "+refs/heads/"+branch+":"+compareRef); err != nil {
+	if _, _, err := runRemoteGit(ctx, tmp, pushURL, "fetch", "--quiet", pushURL, "+refs/heads/"+branch+":"+compareRef); err != nil {
 		return false
 	}
 
@@ -1283,14 +1283,8 @@ func fetchCommit(ctx context.Context, dir, sha string) error {
 	if err != nil {
 		return fmt.Errorf("resolve publication remote: %w", err)
 	}
-	//nolint:gosec // pushURL comes from the repository's own git remote config and sha from the forge or the remote, never a shell argument
-	cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "--no-tags", pushURL, sha)
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("fetch commit %s from origin: %w: %s", sha, err,
-			strings.ReplaceAll(strings.TrimSpace(stderr.String()), pushURL, "origin"))
+	if _, stderr, err := runRemoteGit(ctx, dir, pushURL, "fetch", "--quiet", "--no-tags", pushURL, sha); err != nil {
+		return fmt.Errorf("fetch commit %s from origin: %w: %s", sha, err, scrubRemote(ctx, stderr, pushURL))
 	}
 	return nil
 }
@@ -1313,18 +1307,13 @@ func publishReleaseCommit(ctx context.Context, dir, branch, sha, expected string
 		args = append(args, "--force-with-lease=refs/heads/"+branch+":"+expected)
 	}
 	args = append(args, "origin", sha+":refs/heads/"+branch)
-	//nolint:gosec // the binary is the fixed literal "git", args are a branch name from configuration and SHAs, never a shell argument
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if leaseLost(stdout.String(), expected != "") {
+	stdout, stderr, err := runRemoteGit(ctx, dir, pushURL, args...)
+	if err != nil {
+		if leaseLost(stdout, expected != "") {
 			return fmt.Errorf("publish branch %s: %w", branch, forge.ErrBranchMoved)
 		}
-		reason := strings.TrimSpace(rejectedStatus(stdout.String()) + "\n" + stderr.String())
-		return fmt.Errorf("publish branch %s: %w: %s", branch, err, strings.ReplaceAll(reason, pushURL, "origin"))
+		reason := strings.TrimSpace(rejectedStatus(stdout) + "\n" + stderr)
+		return fmt.Errorf("publish branch %s: %w: %s", branch, err, scrubRemote(ctx, reason, pushURL))
 	}
 	return nil
 }

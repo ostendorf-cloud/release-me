@@ -121,8 +121,10 @@ write after confirmation:
   `push` to the default
   branch plus `pull_request` with types `labeled` and `unlabeled`, the job guard listing
   exactly the configured pending, tagged and pre-release label names, a checkout of the base
-  branch with `fetch-depth: 0`, and `ostendorf-cloud/release-me/action` pinned to the
-  release's commit SHA with the version as a trailing comment.
+  branch with `fetch-depth: 0` and, recommended, `persist-credentials: false` (release-me
+  reads and publishes its branch with the token alone), and
+  `ostendorf-cloud/release-me/action` pinned to the release's commit SHA with the version as a
+  trailing comment.
 
 Done when both files exist, the missing labels are handed over, and the guard's label list
 equals the pending, tagged and pre-release labels in `release-me.yaml`, name for name, every
