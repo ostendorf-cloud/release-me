@@ -15,14 +15,21 @@ import (
 
 func TestReleaseCommitCarriesTheSignoffTrailerOnlyWhenConfigured(t *testing.T) {
 	for _, family := range prFamilies {
-		for _, signoff := range []string{"", "Release Bot <release-bot@example.com>"} {
-			name := family.name + "/unsigned"
-			if signoff != "" {
-				name = family.name + "/signed"
-			}
-			t.Run(name, func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			signoff  string
+			tokenOff bool
+			want     string
+		}{
+			{name: "switched off", tokenOff: true},
+			{name: "as the token", want: forgetest.FakeIdentity.String()},
+			{name: "configured identity", signoff: "Release Bot <release-bot@example.com>", want: "Release Bot <release-bot@example.com>"},
+		} {
+			signoff := tc.want
+			t.Run(family.name+"/"+tc.name, func(t *testing.T) {
 				dir, origin, cfg := family.repo(t)
-				cfg.Signoff = signoff
+				cfg.Signoff = tc.signoff
+				cfg.SignoffTokenIdentity = !tc.tokenOff
 				f := newPRFake(origin)
 				var stdout bytes.Buffer
 				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, &stdout); err != nil {
@@ -45,6 +52,13 @@ func TestReleaseCommitCarriesTheSignoffTrailerOnlyWhenConfigured(t *testing.T) {
 				}
 				if signoff == "" && len(trailers) != 0 || signoff != "" && (len(trailers) != 1 || trailers[0] != signoff) {
 					t.Fatalf("Signed-off-by trailers = %q, want %q", trailers, signoff)
+				}
+				wantCalls := 1
+				if tc.signoff != "" || tc.tokenOff {
+					wantCalls = 0
+				}
+				if f.IdentityCalls != wantCalls {
+					t.Fatalf("the token's account was read %d times, want %d", f.IdentityCalls, wantCalls)
 				}
 				if got := bareBranchAuthor(t, origin); got != forgetest.FakeAuthor {
 					t.Fatalf("author = %q, want the forge's own %q unchanged by the signoff", got, forgetest.FakeAuthor)

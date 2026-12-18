@@ -414,6 +414,11 @@ type Config struct {
 	// Signoff is the top-level "signoff" key: "Name <email>" the release
 	// commit's message carries a "Signed-off-by:" trailer for, "" for none.
 	Signoff string
+	// SignoffTokenIdentity is the top-level "signoff-token-identity" key,
+	// default true: with "signoff" empty, the release commit carries a
+	// "Signed-off-by:" trailer for the account of the token, which is the
+	// author of the commit. False leaves the commit without a trailer.
+	SignoffTokenIdentity bool
 
 	// MajorTag is the top-level "major-tag" key: when true, a stable
 	// release moves the major tag "vX" to the release commit. A component
@@ -885,8 +890,9 @@ type raw struct {
 	ReleasePullRequestHeader      *string `yaml:"release-pull-request-header"`
 	ReleasePullRequestFooter      *string `yaml:"release-pull-request-footer"`
 
-	Author  *rawAuthor `yaml:"author"`
-	Signoff *string    `yaml:"signoff"`
+	Author               *rawAuthor `yaml:"author"`
+	Signoff              *string    `yaml:"signoff"`
+	SignoffTokenIdentity *bool      `yaml:"signoff-token-identity"`
 
 	MajorTag                            *bool `yaml:"major-tag"`
 	IncludeVInReleaseName               *bool `yaml:"include-v-in-release-name"`
@@ -959,7 +965,8 @@ func Default() Config {
 		ReleasePullRequestLayout: DefaultReleasePullRequestLayout,
 		ReleasePullRequestGuide:  true,
 
-		Author: Author{Name: DefaultAuthorName, Email: DefaultAuthorEmail},
+		Author:               Author{Name: DefaultAuthorName, Email: DefaultAuthorEmail},
+		SignoffTokenIdentity: true,
 
 		IncludeVInReleaseName: true,
 		ForceTagCreation:      true,
@@ -1203,6 +1210,9 @@ func Load(path string) (cfg Config, err error) {
 			}
 		}
 		cfg.Signoff = *r.Signoff
+	}
+	if r.SignoffTokenIdentity != nil {
+		cfg.SignoffTokenIdentity = *r.SignoffTokenIdentity
 	}
 
 	if r.MajorTag != nil {

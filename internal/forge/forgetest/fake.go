@@ -237,9 +237,40 @@ type Fake struct {
 	// recording the call.
 	CommitSignatureErr error
 
+	// IdentityResult is what Identity returns. Left empty, it is the bot
+	// FakeAuthor names, the account of the App installation token the
+	// fake models.
+	IdentityResult forge.Identity
+
+	// IdentityErr, when set, is returned by Identity after counting the
+	// call.
+	IdentityErr error
+
+	// IdentityCalls counts the calls to Identity.
+	IdentityCalls int
+
 	// CreateCommentErr, when set, is returned by CreateComment instead of
 	// recording a call.
 	CreateCommentErr error
+}
+
+// FakeIdentity is the identity of the bot FakeAuthor names.
+var FakeIdentity = forge.Identity{
+	Name:  "release-me-app[bot]",
+	Email: "123456+release-me-app[bot]@users.noreply.github.com",
+}
+
+// Identity implements forge.Forge: IdentityResult, or FakeIdentity when it
+// is empty.
+func (f *Fake) Identity(context.Context) (forge.Identity, error) {
+	f.IdentityCalls++
+	if f.IdentityErr != nil {
+		return forge.Identity{}, f.IdentityErr
+	}
+	if f.IdentityResult == (forge.Identity{}) {
+		return FakeIdentity, nil
+	}
+	return f.IdentityResult, nil
 }
 
 // PullRequest implements forge.Forge.

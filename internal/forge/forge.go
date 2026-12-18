@@ -104,6 +104,20 @@ type Signature struct {
 	Reason   string
 }
 
+// Identity is the account a token acts as, in the form a commit's
+// "Signed-off-by" trailer names it. For a GitHub App installation token it
+// is "<slug>[bot]" with the bot's noreply address, for a user token the
+// user.
+type Identity struct {
+	Name  string
+	Email string
+}
+
+// String returns the identity as "Name <email>".
+func (i Identity) String() string {
+	return i.Name + " <" + i.Email + ">"
+}
+
 // Forge reads and writes pull request, label, tag and release data on a
 // code hosting platform.
 //
@@ -210,6 +224,12 @@ type Forge interface {
 	// signature of the commit sha, for a caller to tell a signed commit
 	// CommitBranch created from an unsigned one.
 	CommitSignature(ctx context.Context, owner, repo, sha string) (Signature, error)
+
+	// Identity returns the account the token acts as, the author of a
+	// commit CommitBranch creates, so a caller can sign the commit off
+	// with it. ErrUnauthorized is returned when the forge rejects the
+	// credentials.
+	Identity(ctx context.Context) (Identity, error)
 
 	// CompareURL returns the web address of the forge's compare view
 	// between the refs base and head, the tag a release is computed from

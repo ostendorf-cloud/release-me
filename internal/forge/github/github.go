@@ -297,6 +297,84 @@ func (f *Forge) CommitSignature(ctx context.Context, owner, repo, sha string) (f
 	return forge.Signature{Verified: v.GetVerified(), Reason: v.GetReason()}, nil
 }
 
+// Identity implements forge.Forge. A user token reads "GET /user" and gets
+// the user's name, or login, with the noreply address
+// "<id>+<login>@users.noreply.github.com". A GitHub App installation token
+// cannot read "GET /user": GitHub answers 403. It asks the GraphQL API who
+// the viewer is instead, which answers "<slug>[bot]" for an installation
+// token, and reads that bot's id from "GET /users/<slug>[bot]", the same
+// bot account that is the author of the commits the token creates.
+func (f *Forge) Identity(ctx context.Context) (forge.Identity, error) {
+	user, resp, err := f.client.Users.Get(ctx, "")
+	if err == nil {
+		name := user.GetName()
+		if name == "" {
+			name = user.GetLogin()
+		}
+		return noreplyIdentity(name, user.GetLogin(), user.GetID())
+	}
+	switch {
+	case resp != nil && resp.StatusCode == http.StatusUnauthorized:
+		return forge.Identity{}, fmt.Errorf("github: read the token's account: %w: %w", forge.ErrUnauthorized, err)
+	case resp == nil || resp.StatusCode != http.StatusForbidden:
+		return forge.Identity{}, fmt.Errorf("github: read the token's account: %w", err)
+	}
+
+	login, err := f.viewerLogin(ctx)
+	if err != nil {
+		return forge.Identity{}, err
+	}
+	bot, _, err := f.client.Users.Get(ctx, login)
+	if err != nil {
+		return forge.Identity{}, fmt.Errorf("github: read the account %s: %w", login, err)
+	}
+	return noreplyIdentity(login, login, bot.GetID())
+}
+
+// noreplyIdentity builds the identity of an account with GitHub's noreply
+// address.
+func noreplyIdentity(name, login string, id int64) (forge.Identity, error) {
+	if login == "" || id == 0 {
+		return forge.Identity{}, errors.New("github: the token's account has no login or id")
+	}
+	return forge.Identity{Name: name, Email: fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)}, nil
+}
+
+// viewerLogin asks the GraphQL API for the login of the account the token
+// acts as.
+func (f *Forge) viewerLogin(ctx context.Context) (string, error) {
+	endpoint, err := url.Parse(f.client.BaseURL())
+	if err != nil {
+		return "", fmt.Errorf("github: read the API address: %w", err)
+	}
+	if path, ok := strings.CutSuffix(endpoint.Path, "/api/v3/"); ok {
+		endpoint.Path = path + "/api/graphql"
+	} else {
+		endpoint.Path = strings.TrimSuffix(endpoint.Path, "/") + "/graphql"
+	}
+	req, err := f.client.NewRequest(ctx, http.MethodPost, endpoint.String(), map[string]string{"query": "query { viewer { login } }"})
+	if err != nil {
+		return "", fmt.Errorf("github: build the viewer request: %w", err)
+	}
+	var out struct {
+		Data struct {
+			Viewer struct {
+				Login string `json:"login"`
+			} `json:"viewer"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if _, err := f.client.Do(req, &out); err != nil {
+		return "", fmt.Errorf("github: ask for the viewer: %w", err)
+	}
+	if len(out.Errors) > 0 || out.Data.Viewer.Login == "" {
+		return "", errors.New("github: the API did not name the account of the token")
+	}
+	return out.Data.Viewer.Login, nil
+}
+
 // CreateRelease implements forge.Forge. draft is the caller's own choice,
 // release-me.yaml's "github-release-draft-until-assets-attach" key: GitHub's immutable
 // releases feature rejects any later change to a published release,

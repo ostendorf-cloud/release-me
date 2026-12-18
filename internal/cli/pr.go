@@ -110,6 +110,10 @@ func doPR(ctx context.Context, dir string, cfg config.Config, component string, 
 	if err != nil {
 		return err
 	}
+	cfg, err = withTokenSignoff(ctx, cfg, f)
+	if err != nil {
+		return err
+	}
 
 	switch {
 	case cfg.Versioning == config.VersioningLocked:

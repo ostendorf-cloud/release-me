@@ -144,6 +144,7 @@ func TestLoadReadsConfiguredKeys(t *testing.T) {
 				ReleasePullRequestGuide:  true,
 				CommentMention:           config.DefaultCommentMention,
 				ForceTagCreation:         true,
+				SignoffTokenIdentity:     true,
 				IncludeVInReleaseName:    true,
 				DeleteReleaseBranch:      true,
 				AlwaysLinkLocal:          true,
@@ -173,6 +174,8 @@ labels:
 author:
   name: renovate
   email: renovate@example.com
+signoff: "Release Bot <release-bot@example.com>"
+signoff-token-identity: false
 major-tag: true
 release-pull-request: shared
 release-pull-request-layout: details
@@ -216,6 +219,8 @@ files:
 				GitHubReleaseDraftUntilAssetsAttach: true,
 				CommentMention:                      config.DefaultCommentMention,
 				ForceTagCreation:                    true,
+				Signoff:                             "Release Bot <release-bot@example.com>",
+				SignoffTokenIdentity:                false,
 				IncludeVInReleaseName:               true,
 				DeleteReleaseBranch:                 false,
 				AlwaysLinkLocal:                     true,
@@ -252,6 +257,7 @@ files:
 				ReleasePullRequestGuide:  true,
 				CommentMention:           config.DefaultCommentMention,
 				ForceTagCreation:         true,
+				SignoffTokenIdentity:     true,
 				IncludeVInReleaseName:    true,
 				DeleteReleaseBranch:      true,
 				AlwaysLinkLocal:          true,
@@ -283,6 +289,7 @@ files:
 				ReleasePullRequestGuide:  true,
 				CommentMention:           config.DefaultCommentMention,
 				ForceTagCreation:         true,
+				SignoffTokenIdentity:     true,
 				IncludeVInReleaseName:    true,
 				DeleteReleaseBranch:      true,
 				AlwaysLinkLocal:          true,
@@ -314,6 +321,7 @@ files:
 				ReleasePullRequestGuide:  true,
 				CommentMention:           config.DefaultCommentMention,
 				ForceTagCreation:         true,
+				SignoffTokenIdentity:     true,
 				IncludeVInReleaseName:    true,
 				DeleteReleaseBranch:      true,
 				AlwaysLinkLocal:          true,
