@@ -573,7 +573,7 @@ func TestComponentFlagIsRejectedForTheWritingCommandsWithASharedReleasePullReque
 	}
 }
 
-func TestSharedReleasePullRequestHonoursTheReleaseAsAndReleaseComponentFooters(t *testing.T) {
+func TestSharedReleasePullRequestHonorsTheReleaseAsAndReleaseComponentFooters(t *testing.T) {
 	dir, _, cfg := newSharedRepo(t)
 	commitEntry(t, dir, "fix: correct the session cookie\n\nRelease-Component: web\nRelease-As: 1.0.0")
 	commitEntry(t, dir, "docs: describe the CSV export\n\nRelease-Component: docs\nRelease-As: 2.1.0")

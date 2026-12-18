@@ -14,7 +14,7 @@ release-please last cut, writes into the changelog release-please wrote, and not
 consumed release-please's results is left waiting for a signal that never comes.
 `release-me migrate release-please` does the translation; this skill owns everything around it.
 Read the references at the pinned release, never `main`, and take them over the README, which
-only summarises them:
+only summarizes them:
 `https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/04.reference/1.configuration.md`
 for every
 `release-me.yaml` key, `.../docs/04.reference/3.github-action.md` for every action input and
@@ -96,7 +96,7 @@ acceptance the human confirms. A **missing tag** is always the human's: release-
 that component over at its initial version, and the choices are creating the tag at the commit
 that release shipped from, or accepting the restart.
 
-The items below need a row of their own too. The first two change behaviour silently, with no
+The items below need a row of their own too. The first two change behavior silently, with no
 warning naming them, and are what a migration gets wrong.
 
 **Changelog source** is the largest single change the translation makes. `migrate` writes

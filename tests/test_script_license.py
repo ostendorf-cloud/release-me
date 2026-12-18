@@ -122,11 +122,11 @@ class CheckSpdxTest(TreeCase):
         )
         self.assertEqual(self.check()[0], 0)
 
-    def test_unrecognised_license_fails_closed(self) -> None:
+    def test_unrecognized_license_fails_closed(self) -> None:
         self.good_tree("Some other license\nterms\n")
         status, _, err = self.check()
         self.assertEqual(status, 2)
-        self.assertIn("LICENSE is not recognised", err)
+        self.assertIn("LICENSE is not recognized", err)
 
     def test_missing_license_fails_closed(self) -> None:
         self.put("cmd/main.go", GO_HEADER)
@@ -134,7 +134,7 @@ class CheckSpdxTest(TreeCase):
         self.assertEqual(status, 2)
         self.assertIn("LICENSE not found", err)
 
-    def test_mit_look_alikes_are_not_recognised(self) -> None:
+    def test_mit_look_alikes_are_not_recognized(self) -> None:
         cases = {
             "a copyright notice alone": "Copyright (c) 2026 Someone\n",
             "a title without the permission sentence": "MIT License\n\nCopyright\n",
@@ -153,14 +153,14 @@ class CheckSpdxTest(TreeCase):
                 self.good_tree(text)
                 self.assertEqual(self.check()[0], 2)
 
-    def test_mit_permission_sentence_on_line_ten_is_recognised(self) -> None:
+    def test_mit_permission_sentence_on_line_ten_is_recognized(self) -> None:
         text = "MIT License\n" + "\n" * 8 + MIT_PERMISSION + MIT_CONDITION
         self.good_tree(text)
         status, _, err = self.check()
         self.assertEqual(status, 1)
         self.assertIn("LICENSE is MIT", err)
 
-    def test_wrapped_mit_sentences_and_crlf_are_recognised(self) -> None:
+    def test_wrapped_mit_sentences_and_crlf_are_recognized(self) -> None:
         text = (
             "MIT License\r\n\r\nPermission is hereby granted, free of charge, to any person\r\n"
             "obtaining a copy of this software.\r\n\r\nThe above copyright notice and this\r\n"
@@ -171,7 +171,7 @@ class CheckSpdxTest(TreeCase):
         self.assertEqual(status, 1)
         self.assertIn("LICENSE is MIT", err)
 
-    def test_apache_with_another_version_is_not_recognised(self) -> None:
+    def test_apache_with_another_version_is_not_recognized(self) -> None:
         self.good_tree("Apache License\nVersion 1.1\n")
         self.assertEqual(self.check()[0], 2)
 

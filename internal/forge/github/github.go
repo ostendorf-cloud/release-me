@@ -396,7 +396,7 @@ func (f *Forge) viewerLogin(ctx context.Context) (string, error) {
 // What GitHub does not document is when the tag appears for a release
 // whose tag does not exist yet. That a draft created this way stays
 // untagged until it is published, and only then gets its tag on target, is
-// an assumption release-me makes, not documented behaviour, and it has not
+// an assumption release-me makes, not documented behavior, and it has not
 // been verified against a live repository either. Searched without finding
 // it stated: the REST reference for creating and for updating a release,
 // the public GraphQL schema, which exposes no release mutation at all, the

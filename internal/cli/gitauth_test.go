@@ -189,7 +189,7 @@ func TestPlainHTTPRemoteGetsNoToken(t *testing.T) {
 	}
 }
 
-func TestHostsMatchOnlyAfterDefaultPortNormalisation(t *testing.T) {
+func TestHostsMatchOnlyAfterDefaultPortNormalization(t *testing.T) {
 	for _, tc := range []struct {
 		name, authHost, remote string
 		want                   bool

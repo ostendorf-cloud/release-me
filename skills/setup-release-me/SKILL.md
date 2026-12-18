@@ -11,7 +11,7 @@ description: >-
 Give a repository a working **release-me** setup: one `release-me.yaml`, the labels it names,
 handed to the human to create, one release workflow, and a dry run proving the three agree.
 Read the references at the pinned release, never `main`, and take them over the README, which
-only summarises them:
+only summarizes them:
 `https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/04.reference/1.configuration.md`
 for every
 `release-me.yaml` key and `.../docs/04.reference/3.github-action.md` for every action input and

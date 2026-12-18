@@ -4,7 +4,7 @@
 
 addlicense -check accepts a header that names another license. This script closes
 that gap. It exits 0 when every file matches, 1 when a file does not or the set
-is empty, and 2 when LICENSE is not recognised.
+is empty, and 2 when LICENSE is not recognized.
 
 The covered files come from scripts/license_files.py, the same list the addlicense
 check uses. The identifier is derived from the opening lines of LICENSE through a
@@ -105,7 +105,7 @@ def main(argv: Sequence[str], root: Path | None = None) -> int:
     expected, first, second = identify(license_path.read_text(encoding="utf-8"))
     if expected is None:
         print(
-            f"LICENSE is not recognised: opens with '{first}' / '{second}'.",
+            f"LICENSE is not recognized: opens with '{first}' / '{second}'.",
             file=sys.stderr,
         )
         print(
