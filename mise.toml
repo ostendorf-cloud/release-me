@@ -1,6 +1,8 @@
 [tools]
 "github:kirchDev/gitignore-sync" = "0.13.0"
 go = "1.27.5"
+# Signs the release images and the checksums file, keyless, in the release workflows.
+cosign = "3.1.6"
 node = "26.15.0"
 pnpm = "12.29.0"
 python = "3.15.3"

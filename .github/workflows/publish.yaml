@@ -71,6 +71,12 @@ jobs:
           context: .
           file: build/release-me/Containerfile
           platforms: ${{ matrix.platform }}
+          # The SBOM and the provenance are attestations in the index of this
+          # platform. image-merge copies them into the multi-platform index,
+          # and its signature covers them. The SBOM scanner is pinned by digest
+          # like every other image.
+          provenance: mode=max
+          sbom: generator=docker/buildkit-syft-scanner:1.9.0@sha256:e930c2697be77cb7271d316ecfa78768b5eac73de3b16018ed38eb0ea0b5a7cb
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             REVISION=${{ github.sha }}
@@ -96,10 +102,20 @@ jobs:
     runs-on: ubuntu-latest
     # Metadata only: download the digests, assemble and push one
     # manifest list, inspect it back. No build.
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      contents: read
       packages: write
+      id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: task cosign
+
       - name: Resolve the image tags
         id: tags
         env:
@@ -172,3 +188,22 @@ jobs:
               "${IMAGE}" "${VERSION}" "${missing[*]}" "${platforms}" >&2
             exit 1
           fi
+
+      # The signature is by digest, so it covers every tag of the image, the
+      # platform images and their SBOM and provenance attestations.
+      - name: Resolve the digest of the image index
+        id: digest
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: |
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{.Manifest.Digest}}')"
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Sign the image keyless and verify the signature
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          task release:image-sign IMAGE="${IMAGE}" DIGEST="${DIGEST}"
+          task release:image-verify IMAGE="${IMAGE}" DIGEST="${DIGEST}" REPOSITORY="${GITHUB_REPOSITORY}"

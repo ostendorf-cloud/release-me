@@ -73,8 +73,24 @@ def read_draft_state(tag: str, runner: Run) -> bool:
     raise PublishError(f"unexpected isDraft value for {tag}: {value}")
 
 
-def build_and_publish(tag: str, directory: str, runner: Run) -> None:
-    """Builds in a worktree of the tag, attaches the assets and publishes."""
+def keep_for_attestation(tag: str, files: Sequence[Path], keep: Path) -> None:
+    """Copies the files the provenance attestation covers to keep/<tag>/."""
+    target = keep / tag.replace("/", "_")
+    target.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        shutil.copy2(file, target / file.name)
+
+
+def build_and_publish(
+    tag: str, directory: str, runner: Run, keep: Path | None = None
+) -> None:
+    """Builds in a worktree of the tag, attaches the assets and publishes.
+
+    goreleaser signs the checksums file keyless with cosign, so the signature
+    bundle is among the assets and the run fails without it: a release is never
+    published unsigned. With keep, the archives and the checksums file are
+    copied there, for the provenance attestation of the workflow.
+    """
     runner(["git", "worktree", "add", "--quiet", "--detach", directory, tag])
     print(f"building archives for {tag}")
     runner(
@@ -83,11 +99,20 @@ def build_and_publish(tag: str, directory: str, runner: Run) -> None:
         env={"GORELEASER_CURRENT_TAG": tag},
     )
     dist = Path(directory) / "dist"
-    assets = sorted(dist.glob("*.tar.gz")) + sorted(dist.glob("*checksums.txt"))
-    if not assets:
+    archives = sorted(dist.glob("*.tar.gz"))
+    checksums = sorted(dist.glob("*checksums.txt"))
+    signatures = sorted(dist.glob("*checksums.txt.sigstore.json"))
+    if not archives and not checksums:
         raise PublishError(
             f"goreleaser produced no archive or checksums file for {tag}"
         )
+    if not signatures:
+        raise PublishError(
+            f"goreleaser produced no signature of the checksums for {tag}"
+        )
+    assets = archives + checksums + signatures
+    if keep is not None:
+        keep_for_attestation(tag, archives + checksums, keep)
     print(f"attaching assets to the draft release {tag}")
     runner(
         [
@@ -104,7 +129,7 @@ def build_and_publish(tag: str, directory: str, runner: Run) -> None:
     runner(["gh", "release", "edit", tag, "--draft=false"], cwd=directory)
 
 
-def publish_all(tags: str, runner: Run = run) -> None:
+def publish_all(tags: str, runner: Run = run, keep: Path | None = None) -> None:
     lines = [line for line in tags.split("\n") if line.strip()]
     if not lines:
         print("nothing released, nothing to attach")
@@ -117,7 +142,7 @@ def publish_all(tags: str, runner: Run = run) -> None:
         print(f"building {tag} in its own worktree")
         directory = tempfile.mkdtemp(prefix="publish-release-assets.")
         try:
-            build_and_publish(tag, directory, runner)
+            build_and_publish(tag, directory, runner, keep)
         finally:
             try:
                 runner(["git", "worktree", "remove", "--force", directory])
@@ -128,11 +153,14 @@ def publish_all(tags: str, runner: Run = run) -> None:
 
 def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     if argv:
-        print("usage: publish_release_assets.py (reads TAGS)", file=sys.stderr)
+        print(
+            "usage: publish_release_assets.py (reads TAGS, ATTEST_DIR)", file=sys.stderr
+        )
         return 2
     environment = os.environ if env is None else env
+    keep = environment.get("ATTEST_DIR", "")
     try:
-        publish_all(environment.get("TAGS", ""))
+        publish_all(environment.get("TAGS", ""), keep=Path(keep) if keep else None)
     except PublishError as error:
         print(str(error), file=sys.stderr)
         return 1
