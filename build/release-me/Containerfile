@@ -1,0 +1,32 @@
+# The Go version matches mise.toml.
+FROM docker.io/library/golang:1.27.5-bookworm@sha256:577fa27958e99c751f628805f89d2b2082411d9a451ee3a4624dfa0972bcd1b8 AS builder
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd/ cmd/
+COPY internal/ internal/
+
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /release-me ./cmd/release-me
+
+# The program is static. distroless static is scratch plus the CA certificates,
+# the time zone data and the user 65532, which is all it needs at runtime.
+FROM gcr.io/distroless/static@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="release-me" \
+      org.opencontainers.image.source="https://github.com/ostendorf-cloud/release-me" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+COPY --from=builder /release-me /release-me
+
+# The program writes nothing to its own file system, so the root file system
+# can be read-only. It listens on no port.
+USER 65532:65532
+ENTRYPOINT ["/release-me"]

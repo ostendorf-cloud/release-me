@@ -70,9 +70,9 @@ tasks:
       - actionlint
 
   check:dockerfile-lint:
-    desc: Dockerfile lint
+    desc: Containerfile lint
     cmds:
-      - hadolint Dockerfile
+      - hadolint build/release-me/Containerfile
 
   check:gitleaks:
     desc: Secret scan over the git history
@@ -112,7 +112,7 @@ tasks:
   check:image-build:
     desc: The image builds for the platform of this machine, without pushing
     cmds:
-      - "{{.ENGINE}} build --file Dockerfile ."
+      - "{{.ENGINE}} build --file build/release-me/Containerfile ."
 
   check:license-headers:
     desc: License header presence check for every Go and shell file

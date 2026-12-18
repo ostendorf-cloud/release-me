@@ -8,7 +8,7 @@
 # scripts/check-license-spdx.sh all read it from here, so the presence
 # check and the identifier check cannot cover different files.
 #
-# Not covered, on purpose: Markdown, YAML, JSON, TOML, the Dockerfile, go.mod,
+# Not covered, on purpose: Markdown, YAML, JSON, TOML, the Containerfile, go.mod,
 # go.sum, LICENSE and VERSION. These file types carry no header in this
 # repository, and AGENTS.md records the decision. Worktrees are skipped
 # because they hold copies of this repository's own files.
