@@ -26,7 +26,7 @@
     "repository": "Source repository on GitHub"
   },
   "hero": {
-    "title": "Releases a repository from its commit history",
+    "title": "Releases from the commit history",
     "lead": "release-me writes one changelog entry per pull request and takes the next version from Conventional Commits. It opens a release pull request, and on merge it creates the tag and the release.",
     "start": "Make your first release",
     "source": "View the source",

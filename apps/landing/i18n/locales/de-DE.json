@@ -26,7 +26,7 @@
     "repository": "Quell-Repository auf GitHub"
   },
   "hero": {
-    "title": "Veröffentlicht ein Repository aus seiner Commit-Historie",
+    "title": "Releases aus der Commit-Historie",
     "lead": "release-me schreibt einen Changelog-Eintrag pro Pull-Request und nimmt die nächste Version aus Conventional Commits. Es öffnet einen Release-Pull-Request und legt beim Merge den Tag und das Release an.",
     "start": "Erstelle dein erstes Release",
     "source": "Quelltext ansehen",
@@ -116,7 +116,7 @@
     "sourceLink": "Quelltext ansehen"
   },
   "footer": {
-    "label": "Fußbereich",
+    "label": "Fußzeile",
     "license": "Open Source unter der Apache License 2.0.",
     "docs": "Dokumentation",
     "verify": "Ein Release prüfen",
