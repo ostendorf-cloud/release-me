@@ -27,6 +27,34 @@ tasks:
     cmds:
       - go run ./cmd/release-me {{.CLI_ARGS}}
 
+  install:docs:
+    desc: Install the packages of the documentation site from the lockfile
+    run: once
+    cmds:
+      - pnpm install --frozen-lockfile
+
+  prepare:docs:
+    desc: Generate the types and the ESLint config of the documentation site
+    run: once
+    deps: [install:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec nuxt prepare
+
+  build:docs:
+    desc: Build the documentation site as static files in apps/docs/.output/public
+    run: once
+    deps: [prepare:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec nuxt generate
+
+  dev:docs:
+    desc: Serve the documentation site with reload
+    vars:
+      DOCS_PORT: '{{.DOCS_PORT | default "3100"}}'
+    deps: [prepare:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec nuxt dev --host 127.0.0.1 --port {{.DOCS_PORT}}
+
   gitignore:sync:
     desc: Bring the managed region of .gitignore up to the newest template versions
     cmds:
@@ -43,6 +71,12 @@ tasks:
       - check:action-test
       - check:actions-lint
       - check:dockerfile-lint
+      - check:docs-build
+      - check:docs-i18n
+      - check:docs-lint
+      - check:docs-links
+      - check:docs-test
+      - check:docs-typecheck
       - check:go-build
       - check:go-fmt
       - check:go-lint
@@ -87,6 +121,41 @@ tasks:
     desc: Fails when .gitignore is out of sync with the stacks of its managed region
     cmds:
       - gitignore-sync check
+
+  check:docs-build:
+    desc: The documentation site builds as static files
+    cmds:
+      - task: build:docs
+
+  check:docs-i18n:
+    desc: Both languages have the same pages, the front matter is complete and a translation keeps the structure
+    deps: [install:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec node scripts/check-i18n.ts
+
+  check:docs-lint:
+    desc: ESLint of the documentation app
+    deps: [prepare:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec eslint .
+
+  check:docs-links:
+    desc: No broken internal link or anchor, no page without a title or description. Builds the site first
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec node scripts/check-links.ts
+
+  check:docs-test:
+    desc: Tests of the documentation app, among them the robots.txt of the build
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec node --test tests/*.test.ts
+
+  check:docs-typecheck:
+    desc: Type check of the scripts of the documentation app
+    deps: [install:docs]
+    cmds:
+      - pnpm --filter @release-me/docs exec tsc -p .
 
   check:gitleaks:
     desc: Secret scan over the git history

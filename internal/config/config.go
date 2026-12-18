@@ -3,7 +3,7 @@
 
 // Package config loads release-me.yaml. The Config struct below is the list
 // of keys it accepts, in the canonical order AGENTS.md records; each key's
-// behaviour is documented in docs/configuration.md.
+// behaviour is documented in docs/04.reference/1.configuration.md.
 package config
 
 import (
@@ -446,7 +446,7 @@ type Config struct {
 	// earlier, interrupted run. Only a repository with GitHub's immutable
 	// releases setting turned on needs this; it applies to the whole
 	// repository, there is no per-component override. See
-	// docs/configuration.md#github-release-draft-until-assets-attach.
+	// docs/04.reference/1.configuration.md#github-release-draft-until-assets-attach.
 	GitHubReleaseDraftUntilAssetsAttach bool
 	// ForceTagCreation is the top-level "force-tag-creation" key, default
 	// true: release creates the tag itself, before the release, even for

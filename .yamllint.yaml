@@ -2,6 +2,11 @@ extends: default
 
 ignore:
   - .worktrees/
+  - node_modules/
+  - apps/docs/.output/
+  - apps/docs/.nuxt/
+  - apps/docs/dist/
+  - pnpm-lock.yaml
 
 rules:
   line-length:

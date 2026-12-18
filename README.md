@@ -15,7 +15,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/release-me/checks.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/release-me/actions/workflows/checks.yaml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/release-me?label=OpenSSF%20Scorecard&style=flat-square&labelColor=24292f)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/release-me)
 
-**[📚 Documentation](docs/)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
+**[📚 Documentation](docs/01.getting-started/1.what-is-release-me.md)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
 
 </div>
 
@@ -39,7 +39,7 @@ release-me check     # configuration, labels and token
 release-me next      # next version, nothing written
 ```
 
-[The action reference](docs/action.md) shows the GitHub Action, and [the configuration reference](docs/configuration.md) lists every key.
+The documentation shows the [first release](docs/01.getting-started/3.first-release.md), the job for [GitHub Actions](docs/02.guides/1.release-with-github-actions.md) and for [GitLab](docs/02.guides/2.release-with-gitlab.md), and every key in [the configuration reference](docs/04.reference/1.configuration.md).
 
 ## 🛠️ Development
 
@@ -48,7 +48,7 @@ task setup   # install the pinned tools
 task check   # every check, in parallel
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change. `task dev:docs` serves the documentation with reload.
 
 ## 📄 Licence
 

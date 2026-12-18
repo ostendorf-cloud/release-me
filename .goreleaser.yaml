@@ -30,4 +30,4 @@ checksum:
 # release release-me already created for the tag (GitHub's "get a release
 # by tag" lookup excludes drafts). release.yaml attaches the archives and
 # checksums built here with "gh release upload" and publishes with
-# "gh release edit --draft=false" instead. See docs/configuration.md#github-release-draft-until-assets-attach.
+# "gh release edit --draft=false" instead. See docs/04.reference/1.configuration.md#github-release-draft-until-assets-attach.

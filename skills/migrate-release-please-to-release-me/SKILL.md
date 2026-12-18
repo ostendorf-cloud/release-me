@@ -15,9 +15,12 @@ consumed release-please's results is left waiting for a signal that never comes.
 `release-me migrate release-please` does the translation; this skill owns everything around it.
 Read the references at the pinned release, never `main`, and take them over the README, which
 only summarises them:
-`https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/configuration.md` for every
-`release-me.yaml` key, `.../docs/action.md` for every action input and output, and
-`.../docs/commands.md#migrate` for what `migrate` translates, sets regardless and leaves out.
+`https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/04.reference/1.configuration.md`
+for every
+`release-me.yaml` key, `.../docs/04.reference/3.github-action.md` for every action input and
+output, and
+`.../docs/04.reference/2.commands.md#migrate` for what `migrate` translates, sets regardless and
+leaves out.
 
 ## When to use
 
@@ -210,7 +213,8 @@ confirmation:
 - **Configuration:** the settled translation copied from the temporary directory to
   `release-me.yaml` at the repository root.
 - **Workflow:** replace the release-please step with `ostendorf-cloud/release-me/action` as
-  `docs/action.md`'s "Triggering the workflow" section shows it: `push` to the default branch
+  `docs/04.reference/3.github-action.md`'s "Triggering the workflow" section shows it: `push` to
+  the default branch
   plus `pull_request` with types
   `labeled` and `unlabeled`, a job guard listing exactly the pending, tagged and pre-release
   labels in `release-me.yaml`, `labels.extra` left out, a
