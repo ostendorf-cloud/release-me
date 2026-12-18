@@ -22,10 +22,14 @@ FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e09018
 # the passwd file, because git looks the current user up. The packages follow the
 # alpine release the digest above pins, and a version pin here would break the
 # build when alpine replaces a package.
+# The image works on a checkout that a runner mounts, and its owner is another user
+# than 65532, which git refuses without safe.directory. The one purpose of the
+# container is to work on the repository mounted into it, so every directory is safe.
 # hadolint ignore=DL3018
 RUN apk add --no-cache git ca-certificates \
     && addgroup -g 65532 -S release-me \
-    && adduser -S -u 65532 -G release-me -h /home/release-me release-me
+    && adduser -S -u 65532 -G release-me -h /home/release-me release-me \
+    && git config --system --add safe.directory '*'
 
 ARG VERSION=dev
 ARG REVISION=unknown
