@@ -484,6 +484,20 @@ jobs:
         env:
           RESULT: ${{ needs.renovate-config.result }}
 
+  # The ruleset also requires a check named DCO. The shared workflow published it as a check run
+  # of the security app. It is a job here and reports dco.
+  dco-legacy:
+    name: DCO
+    needs: [dco]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.dco.result }}
+
   signoff:
     name: signoff / Every commit carries a DCO sign-off
     needs: [dco]

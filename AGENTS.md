@@ -134,7 +134,8 @@ excluded. A symlink to a source file is covered by neither check.
 
 - The jobs `action-run-release` and `action-run-source` run `uses: ./action` in dry-run mode, not a
   task: they test the action the way a consumer calls it.
-- The jobs `license-legacy`, `renovate-config-legacy`, `signoff`, `analyze` and the other thin
+- The jobs `license-legacy`, `renovate-config-legacy`, `signoff`, `dco-legacy` (named `DCO`),
+  `analyze` and the other thin
   jobs at the end of `checks.yaml` and `codeql.yaml` only report the result of the job that
   replaced them, because the ruleset still requires their old names. They go when the ruleset
   names the new jobs.
