@@ -14,8 +14,7 @@ linters:
     - errorlint
     - bodyclose
     - sqlclosecheck
-    # contextcheck follows once the open pull request that reworks
-    # cmd/release-me/pr.go has merged; it flags plan.cleanup() there.
+    - contextcheck
     - gocritic
     - misspell
   settings:

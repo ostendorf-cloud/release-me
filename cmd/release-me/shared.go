@@ -218,7 +218,7 @@ func doPRShared(
 	if err != nil {
 		return fmt.Errorf("release-me: %s: %w", sharedWho, err)
 	}
-	defer plan.cleanup()
+	defer plan.cleanup(ctx)
 	plan.requireSignoff(ctx, cfg.Signoff)
 
 	notes := ""

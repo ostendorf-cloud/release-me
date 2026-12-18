@@ -244,7 +244,7 @@ func doPRComponent(
 	if err != nil {
 		return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 	}
-	defer plan.cleanup()
+	defer plan.cleanup(ctx)
 	plan.requireSignoff(ctx, cfg.Signoff)
 
 	notes := ""
@@ -460,7 +460,7 @@ func doPRLocked(
 	if err != nil {
 		return fmt.Errorf("release-me: locked family: %w", err)
 	}
-	defer plan.cleanup()
+	defer plan.cleanup(ctx)
 	plan.requireSignoff(ctx, cfg.Signoff)
 
 	notes := ""
@@ -958,7 +958,7 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 		//nolint:gosec // c.path is a changelog path release-me.yaml configures, joined under the tool-created temporary worktree
 		baseline, err := os.ReadFile(filepath.Join(tmp, c.path))
 		if err != nil && !os.IsNotExist(err) {
-			plan.cleanup()
+			plan.cleanup(ctx)
 			return nil, fmt.Errorf("release-me: read %s: %w", c.path, err)
 		}
 		c.baseline = string(baseline)
@@ -973,7 +973,7 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 			//nolint:gosec // file.Path is a files entry release-me.yaml configures, joined under the tool-created temporary worktree
 			raw, err := os.ReadFile(filepath.Join(tmp, file.Path))
 			if err != nil {
-				plan.cleanup()
+				plan.cleanup(ctx)
 				return nil, fmt.Errorf("release-me: read %s: %w", file.Path, err)
 			}
 			content = string(raw)
@@ -981,7 +981,7 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 		if fu.apply != nil {
 			newContent, err := fu.apply(content)
 			if err != nil {
-				plan.cleanup()
+				plan.cleanup(ctx)
 				return nil, fmt.Errorf("release-me: file %s: %s: %w", file.Path, fu.what, err)
 			}
 			plan.desiredFiles[file.Path] = newContent
@@ -989,12 +989,12 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 		}
 		entry, ok := updater.Updaters[file.Updater]
 		if !ok {
-			plan.cleanup()
+			plan.cleanup(ctx)
 			return nil, fmt.Errorf("release-me: file %s: unknown updater %q", file.Path, file.Updater)
 		}
 		newContent, err := entry.Update(content, file.Key, version)
 		if err != nil {
-			plan.cleanup()
+			plan.cleanup(ctx)
 			if file.Key != "" {
 				return nil, fmt.Errorf("release-me: file %s: key %s: %w", file.Path, file.Key, err)
 			}
@@ -1447,13 +1447,14 @@ func executableAt(ctx context.Context, dir, path string) (bool, error) {
 }
 
 // cleanup removes the temporary worktree. It is safe to call more than
-// once.
-func (p *releasePlan) cleanup() {
+// once. It runs even when ctx is already cancelled, since the worktree
+// has to go either way.
+func (p *releasePlan) cleanup(ctx context.Context) {
 	if p.cleanedUp {
 		return
 	}
 	p.cleanedUp = true
-	_ = gitRun(context.Background(), p.dir, "worktree", "remove", "--force", p.tmp)
+	_ = gitRun(context.WithoutCancel(ctx), p.dir, "worktree", "remove", "--force", p.tmp)
 	_ = os.RemoveAll(p.tmp)
 }
 
