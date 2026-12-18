@@ -1,5 +1,7 @@
 name: release-me
-description: Download release-me and run it against this repository.
+description: >-
+  Download release-me and run it against this repository. The runner needs Python 3.9 or newer
+  as python3, which every GitHub-hosted Linux and macOS runner has.
 
 inputs:
   token:
@@ -101,19 +103,27 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check that python3 is available
+      shell: bash
+      run: |
+        if ! command -v python3 >/dev/null 2>&1; then
+          echo "::error::the release-me action needs Python 3.9 or newer as python3, and the runner has none" >&2
+          exit 1
+        fi
+
     - name: Resolve the version to run
       id: version
       shell: bash
       env:
         INPUT_VERSION: ${{ inputs.version }}
         ACTION_REF: ${{ github.action_ref }}
-      run: python3 "${{ github.action_path }}/release_me_action.py" resolve-version
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" resolve-version
 
     - name: Resolve the runner platform
       id: platform
       if: steps.version.outputs.version != 'source'
       shell: bash
-      run: python3 "${{ github.action_path }}/release_me_action.py" resolve-platform
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" resolve-platform
 
     - name: Set up Go
       if: steps.version.outputs.version == 'source'
@@ -126,7 +136,7 @@ runs:
       shell: bash
       env:
         VERSION: ${{ steps.version.outputs.version }}
-      run: python3 "${{ github.action_path }}/release_me_action.py" build-source
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" build-source
 
     - name: Download the release archive and checksums
       if: steps.version.outputs.version != 'source'
@@ -136,7 +146,7 @@ runs:
         VERSION: ${{ steps.version.outputs.version }}
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}
-      run: python3 "${{ github.action_path }}/release_me_action.py" download
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" download
 
     - name: Verify the checksum
       if: steps.version.outputs.version != 'source'
@@ -145,7 +155,7 @@ runs:
         VERSION: ${{ steps.version.outputs.version }}
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}
-      run: python3 "${{ github.action_path }}/release_me_action.py" verify-checksum
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" verify-checksum
 
     - name: Extract the binary
       if: steps.version.outputs.version != 'source'
@@ -153,7 +163,7 @@ runs:
       env:
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}
-      run: python3 "${{ github.action_path }}/release_me_action.py" extract
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" extract
 
     - name: Run release-me
       id: release-me
@@ -163,4 +173,4 @@ runs:
         COMPONENT: ${{ inputs.component }}
         DRY_RUN: ${{ inputs.dry-run }}
         VERBOSE: ${{ inputs.verbose }}
-      run: python3 "${{ github.action_path }}/release_me_action.py" run
+      run: python3 -I "${{ github.action_path }}/release_me_action.py" run

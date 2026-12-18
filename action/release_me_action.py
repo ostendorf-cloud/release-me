@@ -21,22 +21,28 @@ for wrong usage. Standard library only, so it runs on a bare runner.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO
 
+MIN_PYTHON = (3, 9)
+
 TAG_PATTERN = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?")
 RELEASE_BASE = "https://github.com/ostendorf-cloud/release-me/releases/download"
-TAGS_DELIMITER = "RELEASE_ME_TAGS_EOF"
 DOWNLOAD_TIMEOUT_SECONDS = 300
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_BACKOFF_SECONDS = 1.0
 
 
 class StepError(Exception):
@@ -47,6 +53,29 @@ def append_output(path: str, lines: Sequence[str]) -> None:
     """Appends lines to the file GITHUB_OUTPUT names."""
     with open(path, "a", encoding="utf-8") as handle:
         handle.writelines(line + "\n" for line in lines)
+
+
+def new_delimiter() -> str:
+    return f"RELEASE_ME_{secrets.token_hex(16)}_EOF"
+
+
+def append_multiline(
+    path: str,
+    name: str,
+    value: str,
+    make_delimiter: Callable[[], str] = new_delimiter,
+) -> None:
+    """Appends a multi-line output with a delimiter the value does not hold.
+
+    A value that held a fixed delimiter would end the output early and could
+    write further outputs of its own, so every write draws a fresh one.
+    """
+    delimiter = make_delimiter()
+    while delimiter in value:
+        delimiter = make_delimiter()
+    body = value + "\n" if value else ""
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"{name}<<{delimiter}\n{body}{delimiter}\n")
 
 
 def resolve_version(input_version: str, action_ref: str, action_path: str) -> str:
@@ -63,8 +92,11 @@ def resolve_version(input_version: str, action_ref: str, action_path: str) -> st
     elif TAG_PATTERN.fullmatch(action_ref):
         version = action_ref
     elif version_file.is_file() and version_file.stat().st_size > 0:
-        first_line = version_file.read_text(encoding="utf-8").split("\n", 1)[0]
-        fields = first_line.split()
+        try:
+            text = version_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise StepError(f"read {version_file.name}: {error}") from error
+        fields = text.split("\n", 1)[0].split()
         version = fields[0] if fields else ""
     else:
         version = action_ref
@@ -138,6 +170,59 @@ class KeepTokenOnOrigin(urllib.request.HTTPRedirectHandler):
         return new
 
 
+def build_opener(env: Mapping[str, str]) -> urllib.request.OpenerDirector:
+    """An opener that follows redirects without leaking the token.
+
+    It honours the proxy variables urllib reads, and ALL_PROXY for the schemes
+    that have no variable of their own, as curl does.
+    """
+    proxies = urllib.request.getproxies()
+    fallback = env.get("ALL_PROXY") or env.get("all_proxy")
+    if fallback:
+        proxies.setdefault("http", fallback)
+        proxies.setdefault("https", fallback)
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler(proxies), KeepTokenOnOrigin
+    )
+
+
+def fetch(
+    opener: urllib.request.OpenerDirector,
+    url: str,
+    token: str,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bytes:
+    """Reads a URL, trying up to three times.
+
+    Only a connection error, a timeout, a truncated body and a 5xx answer are
+    tried again, after one and two seconds. Every attempt is a new request, so
+    the token rule of the redirect handler holds on each.
+    """
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        request = urllib.request.Request(
+            url, headers={"Authorization": f"Bearer {token}"}
+        )
+        try:
+            with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code < 500:
+                raise StepError(f"download {url}: HTTP {error.code}") from error
+            failure = f"HTTP {error.code}"
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,
+            TimeoutError,
+            OSError,
+        ) as error:
+            failure = str(error)
+        if attempt == DOWNLOAD_ATTEMPTS:
+            raise StepError(f"download {url}: {failure} after {attempt} attempts")
+        sleep(DOWNLOAD_BACKOFF_SECONDS * attempt)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def download(
     version: str,
     goos: str,
@@ -145,26 +230,18 @@ def download(
     token: str,
     runner_temp: str,
     base: str = RELEASE_BASE,
+    env: Mapping[str, str] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     """Downloads the archive and the checksums file into runner_temp.
 
     The token goes to the release URL only, never to the storage URL it
     redirects to. A public release does not need it.
     """
-    opener = urllib.request.build_opener(KeepTokenOnOrigin)
+    opener = build_opener(os.environ if env is None else env)
     for asset in (archive_name(goos, goarch), checksums_name(version)):
         url = f"{base}/v{version}/{asset}"
-        request = urllib.request.Request(
-            url, headers={"Authorization": f"Bearer {token}"}
-        )
-        try:
-            with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
-                data = response.read()
-        except urllib.error.HTTPError as error:
-            error.close()
-            raise StepError(f"download {url}: HTTP {error.code}") from error
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
-            raise StepError(f"download {url}: {error}") from error
+        data = fetch(opener, url, token, sleep)
         (Path(runner_temp) / asset).write_bytes(data)
 
 
@@ -189,7 +266,7 @@ def verify_checksum(
     checksums = directory / checksums_name(version)
     try:
         text = checksums.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise StepError(f"read {checksums}: {error}") from error
 
     wanted = [line for line in text.splitlines() if line.endswith(" " + archive)]
@@ -213,9 +290,9 @@ def extract(goos: str, goarch: str, runner_temp: str) -> None:
     try:
         with tarfile.open(archive, "r:gz") as tar:
             member = tar.getmember("release-me")
-            source = tar.extractfile(member)
+            source = tar.extractfile(member) if member.isreg() else None
             if source is None:
-                raise StepError(f"{archive.name}: release-me is not a file")
+                raise StepError(f"{archive.name}: release-me is not a regular file")
             data = source.read()
     except KeyError as error:
         raise StepError(f"{archive.name} has no release-me member") from error
@@ -226,15 +303,22 @@ def extract(goos: str, goarch: str, runner_temp: str) -> None:
     binary.chmod(0o755)
 
 
+def exit_status(returncode: int) -> int:
+    """The status a shell reports: 128 plus the signal for a killed child."""
+    return 128 - returncode if returncode < 0 else returncode
+
+
 def run_release_me(
-    env: Mapping[str, str], runner_temp: str, github_output: str, out: IO[str]
+    env: Mapping[str, str], runner_temp: str, github_output: str, out: IO[bytes]
 ) -> int:
     """Runs release-me with the inputs mapped to flags.
 
     The "tags" output is filled from every "released-tag: <tag>" line the run
     prints, also when the run fails after it tagged something. Every other
     output release-me writes itself, to the file RELEASE_ME_GITHUB_OUTPUT
-    names, which points at the output file of the step.
+    names, which points at the output file of the step. The output is read as
+    bytes and split on a line feed only, so a lone carriage return, as a
+    progress line prints, does not split a line.
     """
     args = ["run"]
     if env.get("COMPONENT"):
@@ -248,29 +332,40 @@ def run_release_me(
     child_env.update(env)
     child_env["RELEASE_ME_GITHUB_OUTPUT"] = github_output
     tags: list[str] = []
-    prefix = "released-tag: "
-    with subprocess.Popen(
-        [str(Path(runner_temp) / "release-me"), *args],
-        stdout=subprocess.PIPE,
-        env=child_env,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    ) as process:
+    prefix = b"released-tag: "
+    binary = str(Path(runner_temp) / "release-me")
+    try:
+        process = subprocess.Popen(
+            [binary, *args], stdout=subprocess.PIPE, env=child_env
+        )
+    except OSError as error:
+        append_multiline(github_output, "tags", "")
+        raise StepError(f"start {binary}: {error}") from error
+    with process:
         assert process.stdout is not None
         for line in process.stdout:
             out.write(line)
             out.flush()
             if line.startswith(prefix):
-                tags.append(line[len(prefix) :].rstrip("\n"))
+                text = line[len(prefix) :].removesuffix(b"\n")
+                tags.append(text.decode("utf-8", errors="replace"))
         status = process.wait()
 
-    append_output(github_output, [f"tags<<{TAGS_DELIMITER}", *tags, TAGS_DELIMITER])
-    return status
+    append_multiline(github_output, "tags", "\n".join(tags))
+    return exit_status(status)
 
 
 def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     environment = os.environ if env is None else env
+    if sys.version_info < MIN_PYTHON:
+        found = ".".join(str(part) for part in sys.version_info[:3])
+        wanted = ".".join(str(part) for part in MIN_PYTHON)
+        print(
+            f"::error::the release-me action needs Python {wanted} or newer, "
+            f"found {found}",
+            file=sys.stderr,
+        )
+        return 1
     if len(argv) != 1:
         print("usage: release_me_action.py <step>", file=sys.stderr)
         return 2
@@ -303,6 +398,7 @@ def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
                 environment["ARCH"],
                 environment["DOWNLOAD_TOKEN"],
                 environment["RUNNER_TEMP"],
+                env=environment,
             )
         elif step == "verify-checksum":
             verify_checksum(
@@ -319,7 +415,7 @@ def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
                 environment,
                 environment["RUNNER_TEMP"],
                 environment["GITHUB_OUTPUT"],
-                sys.stdout,
+                sys.stdout.buffer,
             )
         else:
             print(f"release_me_action.py: unknown step {step!r}", file=sys.stderr)

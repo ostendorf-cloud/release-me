@@ -4,6 +4,16 @@ Full reference for the composite action: every input and output, the
 `github-release-draft-until-assets-attach` workflow shapes, the labeled-trigger guard, and
 bootstrapping the first release. See the [README](../README.md#install) for the short version.
 
+## Requirements
+
+The runner needs `python3`, version 3.9 or newer, on its path. Every GitHub-hosted Linux and
+macOS runner has it. The action runs its steps with `python3 -I`, so `PYTHONPATH` and
+`PYTHONSTARTUP` of the calling workflow have no effect. A runner without Python fails the first
+step with a message that names the requirement, and a Python below 3.9 fails every step the
+same way. Windows runners are not supported. The action downloads a release over HTTPS, honours
+the `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` variables, and tries a failed
+download up to three times, for a connection error or a 5xx answer only.
+
 ## Inputs
 
 The action downloads the archive and checksums file matching its own version for the

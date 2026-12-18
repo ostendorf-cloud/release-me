@@ -45,6 +45,28 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Show the system Python the action runs with
+        run: command -v python3 && python3 --version
+      - uses: ./action
+        with:
+          token: ${{ github.token }}
+          dry-run: "true"
+          verbose: "true"
+
+  # The same run on macOS, whose own python3 is the oldest the action supports.
+  action-run-release-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Show the system Python the action runs with
+        run: command -v python3 && python3 --version
       - uses: ./action
         with:
           token: ${{ github.token }}
@@ -62,6 +84,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Show the system Python the action runs with
+        run: command -v python3 && python3 --version
       - uses: ./action
         with:
           token: ${{ github.token }}

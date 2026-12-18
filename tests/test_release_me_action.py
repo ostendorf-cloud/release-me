@@ -9,18 +9,22 @@ release-me stands in for the binary.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import os
+import re
 import stat
 import sys
 import tarfile
 import tempfile
 import threading
 import unittest
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "action"))
 
@@ -38,6 +42,26 @@ class TempDirCase(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.work = Path(holder.name)
+
+
+def parse_outputs(text: str) -> list[tuple[str, str]]:
+    """Reads a GITHUB_OUTPUT file: name=value lines and name<<delimiter blocks."""
+    outputs = []
+    lines = text.split("\n")
+    index = 0
+    while index < len(lines) - 1:
+        line = lines[index]
+        heredoc = re.fullmatch(r"([^=<]+)<<(.+)", line)
+        if heredoc:
+            name, delimiter = heredoc.groups()
+            end = lines.index(delimiter, index + 1)
+            outputs.append((name, "\n".join(lines[index + 1 : end])))
+            index = end + 1
+        else:
+            name, _, value = line.partition("=")
+            outputs.append((name, value))
+            index += 1
+    return outputs
 
 
 class ResolveVersionTest(TempDirCase):
@@ -85,6 +109,15 @@ class ResolveVersionTest(TempDirCase):
         self.assertEqual(
             self.resolve("", "1.2.3+build.5", self.no_version), "1.2.3+build.5"
         )
+
+    def test_version_file_that_is_not_utf8_fails_with_a_reason(self) -> None:
+        (self.with_version.parent / "VERSION").write_bytes(b"\xff\xfe0.1.1\n")
+        with self.assertRaisesRegex(action.StepError, "VERSION"):
+            self.resolve("", SHA, self.with_version)
+
+    def test_version_file_with_crlf_line_ends_is_read(self) -> None:
+        (self.with_version.parent / "VERSION").write_bytes(b"0.3.0\r\n")
+        self.assertEqual(self.resolve("", SHA, self.with_version), "0.3.0")
 
     def test_version_file_uses_only_its_first_field(self) -> None:
         (self.with_version.parent / "VERSION").write_text(
@@ -142,6 +175,25 @@ class ExtractTest(TempDirCase):
             action.extract("linux", "amd64", str(self.work))
         self.assertFalse((self.work / "release-me").exists())
 
+    def test_symlink_member_is_refused(self) -> None:
+        with tarfile.open(self.work / "release-me_linux_amd64.tar.gz", "w:gz") as tar:
+            link = tarfile.TarInfo("release-me")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/bin/sh"
+            tar.addfile(link)
+        with self.assertRaisesRegex(action.StepError, "not a regular file"):
+            action.extract("linux", "amd64", str(self.work))
+        self.assertFalse((self.work / "release-me").exists())
+
+    def test_member_name_with_a_traversal_is_never_written(self) -> None:
+        inner = self.work / "inner"
+        inner.mkdir()
+        make_archive(inner / "release-me_linux_amd64.tar.gz", "../release-me", b"x")
+        with self.assertRaisesRegex(action.StepError, "no release-me member"):
+            action.extract("linux", "amd64", str(inner))
+        self.assertFalse((self.work / "release-me").exists())
+        self.assertFalse((inner / "release-me").exists())
+
     def test_missing_archive_fails(self) -> None:
         with self.assertRaises(action.StepError):
             action.extract("linux", "amd64", str(self.work))
@@ -190,6 +242,19 @@ class VerifyChecksumTest(TempDirCase):
         with self.assertRaises(action.StepError):
             self.verify()
 
+    def test_duplicated_identical_line_verifies(self) -> None:
+        line = f"{sha256(b'real')}  {self.archive}\n"
+        self.write(b"real", line + line)
+        self.assertIn(f"{self.archive}: OK", self.verify())
+
+    def test_duplicated_line_with_another_digest_fails(self) -> None:
+        self.write(
+            b"real",
+            f"{sha256(b'real')}  {self.archive}\n{sha256(b'other')}  {self.archive}\n",
+        )
+        with self.assertRaisesRegex(action.StepError, "does not match"):
+            self.verify()
+
     def test_several_lines_use_only_the_matching_one(self) -> None:
         # The decoy differs from the real name only by underscores where the
         # real name has dots, and holds a wrong digest. A pattern that read the
@@ -208,12 +273,23 @@ class Handler(BaseHTTPRequestHandler):
     """Serves release assets and records the Authorization header it saw."""
 
     seen: ClassVar[list[tuple[int, str | None]]] = []
+    plan: ClassVar[list[str]] = []
     storage_port = 0
 
     def do_GET(self) -> None:
         port = self.server.server_address[1]
         type(self).seen.append((port, self.headers.get("Authorization")))
-        if self.path.startswith("/release/") and self.storage_port:
+        step = type(self).plan.pop(0) if type(self).plan else ""
+        if step == "503":
+            self.send_error(503)
+        elif step == "truncate":
+            # Promises 100 bytes, sends 10 and closes the connection.
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b"short body")
+            self.close_connection = True
+        elif self.path.startswith("/release/") and self.storage_port:
             self.send_response(302)
             self.send_header(
                 "Location", f"http://127.0.0.1:{self.storage_port}/blob{self.path}"
@@ -244,6 +320,7 @@ class DownloadTest(TempDirCase):
     def setUp(self) -> None:
         super().setUp()
         Handler.seen = []
+        Handler.plan = []
         Handler.storage_port = 0
 
     def test_token_goes_to_the_release_url_and_not_to_the_redirect_target(self) -> None:
@@ -261,12 +338,81 @@ class DownloadTest(TempDirCase):
         self.assertEqual(by_port[release.server_address[1]], {"Bearer secret"})
         self.assertEqual(by_port[storage.server_address[1]], {None})
 
+    def download(self, base: str, sleeps: list[float] | None = None) -> None:
+        recorded = [] if sleeps is None else sleeps
+        action.download(
+            "0.1.1",
+            "linux",
+            "amd64",
+            "secret",
+            str(self.work),
+            base=base,
+            sleep=recorded.append,
+        )
+
     def test_http_error_fails_with_the_status_and_writes_nothing(self) -> None:
         server = self.serve()
         base = f"http://127.0.0.1:{server.server_address[1]}/missing"
         with self.assertRaisesRegex(action.StepError, "HTTP 404"):
-            action.download("0.1.1", "linux", "amd64", "t", str(self.work), base=base)
+            self.download(base)
         self.assertEqual(list(self.work.iterdir()), [])
+        self.assertEqual(len(Handler.seen), 1, "a 404 is not tried again")
+
+    def test_truncated_body_is_reported_after_three_attempts(self) -> None:
+        server = self.serve()
+        Handler.plan = ["truncate"] * 3
+        base = f"http://127.0.0.1:{server.server_address[1]}/x"
+        sleeps: list[float] = []
+        with self.assertRaisesRegex(action.StepError, "after 3 attempts"):
+            self.download(base, sleeps)
+        self.assertEqual(len(Handler.seen), 3)
+        self.assertEqual(sleeps, [1.0, 2.0])
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_a_5xx_answer_is_tried_again_and_the_download_succeeds(self) -> None:
+        server = self.serve()
+        Handler.plan = ["503", "truncate"]
+        base = f"http://127.0.0.1:{server.server_address[1]}/x"
+        self.download(base)
+        self.assertEqual(
+            len(Handler.seen), 4, "two failures, then one request per asset"
+        )
+        self.assertTrue((self.work / "release-me_linux_amd64.tar.gz").exists())
+
+    def test_token_rule_holds_on_every_attempt(self) -> None:
+        storage = self.serve()
+        release = self.serve()
+        Handler.storage_port = storage.server_address[1]
+        Handler.plan = ["503", "503"]
+        base = f"http://127.0.0.1:{release.server_address[1]}/release"
+        self.download(base)
+        by_port: dict[int, list[str | None]] = {}
+        for port, header in Handler.seen:
+            by_port.setdefault(port, []).append(header)
+        self.assertEqual(set(by_port[release.server_address[1]]), {"Bearer secret"})
+        self.assertGreaterEqual(len(by_port[release.server_address[1]]), 3)
+        self.assertEqual(set(by_port[storage.server_address[1]]), {None})
+
+    def test_connection_error_is_tried_again_then_reported(self) -> None:
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        server.server_close()
+        sleeps: list[float] = []
+        with self.assertRaisesRegex(action.StepError, "after 3 attempts"):
+            self.download(f"http://127.0.0.1:{port}/x", sleeps)
+        self.assertEqual(len(sleeps), 2)
+
+    def test_all_proxy_is_used_for_http_and_https(self) -> None:
+        keys = [k for k in os.environ if k.lower().endswith("_proxy")]
+        with mock.patch.dict(os.environ):
+            for key in keys:
+                del os.environ[key]
+            opener = action.build_opener({"ALL_PROXY": "http://proxy.example:3128"})
+        handlers = [
+            h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)
+        ]
+        self.assertEqual(handlers[0].proxies["https"], "http://proxy.example:3128")
+        self.assertEqual(handlers[0].proxies["http"], "http://proxy.example:3128")
 
 
 FAKE_CURRENT = f"""#!/usr/bin/env python3
@@ -302,6 +448,18 @@ sys.exit(1)
 """
 
 
+FAKE_CARRIAGE_RETURN = """#!/usr/bin/env python3
+import sys
+sys.stdout.buffer.write(b"progress 10%\\rreleased-tag: not-a-tag\\n")
+sys.stdout.buffer.write(b"released-tag: duxt@v0.9.0\\r\\n")
+"""
+
+FAKE_KILLED = """#!/usr/bin/env python3
+import os, signal
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
 class RunReleaseMeTest(TempDirCase):
     def run_with(
         self,
@@ -323,22 +481,27 @@ class RunReleaseMeTest(TempDirCase):
             "VERBOSE": verbose,
             "RUNNER_TEMP": str(runner),
         }
-        out = io.StringIO()
+        out = io.BytesIO()
         status = action.run_release_me(env, str(runner), str(output), out)
-        return status, (runner / "args").read_text(), output.read_text(), out.getvalue()
+        args = runner / "args"
+        return (
+            status,
+            args.read_text() if args.exists() else "",
+            output.read_bytes().decode(),
+            out.getvalue().decode(),
+        )
 
     def test_release_me_writes_its_outputs_next_to_the_tags(self) -> None:
         status, args, output, shown = self.run_with(FAKE_CURRENT)
         self.assertEqual(status, 0)
         self.assertEqual(args, "run")
         self.assertEqual(
-            output,
-            "released=true\n"
-            f"components={COMPONENTS_JSON}\n"
-            "tags<<RELEASE_ME_TAGS_EOF\n"
-            "duxt@v0.9.0\n"
-            "duxt-ui@v0.4.1\n"
-            "RELEASE_ME_TAGS_EOF\n",
+            parse_outputs(output),
+            [
+                ("released", "true"),
+                ("components", COMPONENTS_JSON),
+                ("tags", "duxt@v0.9.0\nduxt-ui@v0.4.1"),
+            ],
         )
         self.assertIn("released-tag: duxt@v0.9.0", shown)
 
@@ -349,17 +512,58 @@ class RunReleaseMeTest(TempDirCase):
     def test_release_me_older_than_the_outputs_still_fills_tags(self) -> None:
         status, _, output, _ = self.run_with(FAKE_OLDER)
         self.assertEqual(status, 0)
-        self.assertEqual(
-            output, "tags<<RELEASE_ME_TAGS_EOF\nv0.2.1\nRELEASE_ME_TAGS_EOF\n"
-        )
+        self.assertEqual(parse_outputs(output), [("tags", "v0.2.1")])
 
     def test_failed_release_me_still_fills_tags_and_fails(self) -> None:
         status, _, output, _ = self.run_with(FAKE_FAILING)
         self.assertEqual(status, 1)
         self.assertEqual(
-            output,
-            "released=true\ntags<<RELEASE_ME_TAGS_EOF\nduxt@v0.9.0\nRELEASE_ME_TAGS_EOF\n",
+            parse_outputs(output), [("released", "true"), ("tags", "duxt@v0.9.0")]
         )
+
+    def test_a_lone_carriage_return_does_not_split_a_line(self) -> None:
+        status, _, output, shown = self.run_with(FAKE_CARRIAGE_RETURN)
+        self.assertEqual(status, 0)
+        self.assertEqual(parse_outputs(output), [("tags", "duxt@v0.9.0\r")])
+        self.assertIn("progress 10%\rreleased-tag: not-a-tag\n", shown)
+
+    def test_a_killed_release_me_reports_the_status_a_shell_would(self) -> None:
+        status, _, output, _ = self.run_with(FAKE_KILLED)
+        self.assertEqual(status, 137)
+        self.assertEqual(parse_outputs(output), [("tags", "")])
+
+    def test_a_missing_binary_fails_with_a_reason_and_empty_tags(self) -> None:
+        runner = self.work / "none"
+        runner.mkdir()
+        output = self.work / "github_output"
+        output.write_text("")
+        with self.assertRaisesRegex(action.StepError, "start .*release-me"):
+            action.run_release_me({}, str(runner), str(output), io.BytesIO())
+        self.assertEqual(parse_outputs(output.read_text()), [("tags", "")])
+
+
+class MultilineOutputTest(TempDirCase):
+    def test_every_write_draws_a_delimiter_of_its_own(self) -> None:
+        path = self.work / "out"
+        action.append_multiline(str(path), "a", "x")
+        action.append_multiline(str(path), "b", "y")
+        delimiters = re.findall(r"<<(\S+)", path.read_text())
+        self.assertEqual(len(set(delimiters)), 2)
+        self.assertNotIn("RELEASE_ME_TAGS_EOF", delimiters)
+
+    def test_a_delimiter_that_occurs_in_the_value_is_not_used(self) -> None:
+        path = self.work / "out"
+        drawn = iter(["CLASH", "FREE"])
+        action.append_multiline(
+            str(path), "tags", "one\nCLASH\ntwo", lambda: next(drawn)
+        )
+        self.assertEqual(path.read_text(), "tags<<FREE\none\nCLASH\ntwo\nFREE\n")
+
+    def test_a_value_with_the_old_fixed_delimiter_round_trips(self) -> None:
+        path = self.work / "out"
+        value = "a\nRELEASE_ME_TAGS_EOF\nevil=1"
+        action.append_multiline(str(path), "tags", value)
+        self.assertEqual(parse_outputs(path.read_text()), [("tags", value)])
 
 
 class MainTest(TempDirCase):
@@ -391,6 +595,29 @@ class MainTest(TempDirCase):
             "GITHUB_OUTPUT": str(self.work / "o"),
         }
         self.assertEqual(action.main(["resolve-platform"], env), 1)
+
+    def test_python_below_the_minimum_fails_with_a_clear_error(self) -> None:
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(sys, "version_info", (3, 8, 1, "final", 0)),
+            contextlib.redirect_stderr(stderr),
+        ):
+            status = action.main(["resolve-platform"], {})
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "::error::the release-me action needs Python 3.9", stderr.getvalue()
+        )
+
+    def test_a_missing_binary_exits_one(self) -> None:
+        output = self.work / "out"
+        env = {
+            "RUNNER_TEMP": str(self.work),
+            "GITHUB_OUTPUT": str(output),
+            "COMPONENT": "",
+            "DRY_RUN": "false",
+            "VERBOSE": "false",
+        }
+        self.assertEqual(action.main(["run"], env), 1)
 
     def test_wrong_usage_exits_two(self) -> None:
         self.assertEqual(action.main([], {}), 2)
