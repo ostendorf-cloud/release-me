@@ -291,9 +291,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         elif self.path.startswith("/release/") and self.storage_port:
             self.send_response(302)
-            self.send_header(
-                "Location", f"http://127.0.0.1:{self.storage_port}/blob{self.path}"
-            )
+            # A fixed target: the redirect does not repeat the request path.
+            self.send_header("Location", f"http://127.0.0.1:{self.storage_port}/blob")
             self.end_headers()
         elif "missing" in self.path:
             self.send_error(404)
