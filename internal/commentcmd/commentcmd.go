@@ -4,7 +4,7 @@
 // Package commentcmd parses a "release-as" or "release-notes" command from
 // a comment on the release pull request, and decides whether the
 // commenter's author association authorizes it. It reaches no forge and
-// writes nothing: cmd/release-me's comment command acts on the Outcome it
+// writes nothing: internal/cli's comment command acts on the Outcome it
 // returns.
 package commentcmd
 
