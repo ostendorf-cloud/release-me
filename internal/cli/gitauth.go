@@ -50,6 +50,16 @@ func normalizeHost(host string) string {
 	return strings.TrimSuffix(strings.ToLower(host), ":443")
 }
 
+// isASCII reports whether s holds only ASCII bytes.
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 // minGitVersion is the first git with GIT_CONFIG_COUNT, which carries the
 // token without an argument or a file.
 const minGitVersion = "2.31"
@@ -102,10 +112,21 @@ func remoteGitEnv(ctx context.Context, pushURL string) []string {
 		return nil
 	}
 	u, err := url.Parse(pushURL)
-	if err != nil || u.Scheme != "https" || normalizeHost(u.Host) != normalizeHost(a.host) {
+	if err != nil || u.Scheme != "https" {
 		return nil
 	}
-	key := "http.https://" + normalizeHost(u.Host) + "/.extraHeader"
+	// An empty host, such as the one of "https:0" or of a forge host that is
+	// only a port, matches nothing: the token goes to a named host only.
+	//
+	// A host with a byte outside ASCII gets no token either. Lower casing
+	// folds some such characters into ASCII ones, for example the Kelvin sign
+	// into "k", so two different hosts would compare equal. A host written
+	// in Unicode must be given in its punycode form.
+	host := normalizeHost(u.Host)
+	if host == "" || host != normalizeHost(a.host) || !isASCII(u.Host) || !isASCII(a.host) {
+		return nil
+	}
+	key := "http.https://" + host + "/.extraHeader"
 	header := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte(a.user+":"+a.token))
 
 	n := 0

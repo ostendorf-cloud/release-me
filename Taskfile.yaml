@@ -78,6 +78,7 @@ tasks:
       - check:docs-links
       - check:docs-test
       - check:docs-typecheck
+      - check:fuzz
       - check:go-build
       - check:go-fmt
       - check:go-lint
@@ -166,6 +167,29 @@ tasks:
     deps: [install:docs]
     cmds:
       - pnpm --filter @release-me/docs exec tsc -p .
+
+  check:fuzz:
+    desc: Every fuzz target for a short, fixed time, on the seeds and the corpus in testdata
+    vars:
+      FUZZTIME: 10s
+    cmds:
+      - for:
+          - conventional:FuzzParse
+          - conventional:FuzzTrailers
+          - conventional:FuzzParseOverride
+          - conventional:FuzzIssueReferences
+          - version:FuzzParseTag
+          - version:FuzzParseForced
+          - version:FuzzNext
+          - config:FuzzLoad
+          - updater:FuzzUpdatePlain
+          - updater:FuzzUpdateMarker
+          - updater:FuzzUpdateStructured
+          - cli:FuzzRemoteGitEnvSendsTheTokenToTheForgeHostOnly
+          - cli:FuzzHostnameReaders
+        cmd: >-
+          go test -run='^$' -fuzz='^{{index (splitList ":" .ITEM) 1}}$'
+          -fuzztime={{.FUZZTIME}} ./internal/{{index (splitList ":" .ITEM) 0}}
 
   check:gitleaks:
     desc: Secret scan over the git history

@@ -202,6 +202,8 @@ func TestHostsMatchOnlyAfterDefaultPortNormalisation(t *testing.T) {
 		{"other port on the base URL host", "gitlab.example.com:8443", "https://gitlab.example.com/o/r.git", false},
 		{"suffix host", "github.com", "https://notgithub.com/o/r.git", false},
 		{"user info", "github.com", "https://github.com@evil.example/o/r.git", false},
+		{"no host at all", ":443", "https:0", false},
+		{"a Unicode letter that lower cases to an ASCII one", "kitlab.com", "https://Kitlab.com/o/r.git", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := withGitAuth(t.Context(), gitAuth{host: tc.authHost, user: "oauth2", token: testToken})
