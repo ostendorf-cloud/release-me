@@ -17,6 +17,7 @@ in the registry is only signed if it has no signature.
 Usage:
     python scripts/publish_sites.py [--publish] image docs|landing
     python scripts/publish_sites.py [--publish] chart
+    python scripts/publish_sites.py verify
 """
 
 from __future__ import annotations
@@ -278,6 +279,11 @@ def check_chart_versions(text: str, version: str) -> None:
         )
 
 
+def verify_chart(tag: str, chart_file: Path = CHART_FILE) -> None:
+    """Before anything is pushed: the version and the appVersion of the chart are the tag's."""
+    check_chart_versions(chart_file.read_text(), version_from_tag(tag))
+
+
 def release_chart(
     run: Runner,
     tag: str,
@@ -370,6 +376,7 @@ def main(argv: list[str]) -> int:
     image = sub.add_parser("image")
     image.add_argument("name", choices=sorted(IMAGES))
     sub.add_parser("chart")
+    sub.add_parser("verify")
     args = parser.parse_args(argv[1:])
 
     env = os.environ
@@ -389,6 +396,8 @@ def main(argv: list[str]) -> int:
                 args.publish,
                 datetime.now(UTC),
             )
+        elif args.step == "verify":
+            verify_chart(tag)
         else:
             release_chart(
                 run,

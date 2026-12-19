@@ -238,6 +238,15 @@ class Chart(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.check_chart_versions(CHART, "1.2.4")
 
+    def test_verify_passes_for_a_matching_chart_and_fails_for_another(self) -> None:
+        release.verify_chart(TAG, self.chart_file(CHART))
+        with self.assertRaises(ValueError):
+            release.verify_chart(
+                TAG, self.chart_file('version: 1.2.3\nappVersion: "1.2.2"\n')
+            )
+        with self.assertRaises(ValueError):
+            release.verify_chart("main", self.chart_file(CHART))
+
     def test_without_publish_the_chart_is_only_packaged(self) -> None:
         run = Recorder()
         release.release_chart(

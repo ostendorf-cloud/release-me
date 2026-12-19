@@ -89,6 +89,13 @@ tasks:
         {{.ENGINE}} build --file build/landing/Containerfile --build-arg VERSION={{.VERSION}}
         --build-arg REVISION={{.REVISION}} --tag localhost/release-me-landing:dev .
 
+  release:verify:
+    desc: Check that Chart.yaml has the version of RELEASE_TAG in version and appVersion. Runs before the site jobs push anything
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py verify
+
   release:site-image:
     desc: >-
       Build one site image (docs or landing) for amd64 and arm64. With PUBLISH=true push it with SBOM

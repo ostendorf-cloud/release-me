@@ -210,12 +210,31 @@ jobs:
           task release:image-sign IMAGE="${IMAGE}" DIGEST="${DIGEST}"
           task release:image-verify IMAGE="${IMAGE}" DIGEST="${DIGEST}" REPOSITORY="${GITHUB_REPOSITORY}"
 
+  # Before the site jobs push anything: Chart.yaml has the version of the tag in version and
+  # appVersion. These jobs run after the release is public, so a mismatch must stop them here.
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python task
+      - run: task release:verify
+
   # The landing page and the documentation each have an image of their own, built on the
   # static-server base image that their Containerfiles pin. Each is one build of both
   # platforms. The site stage of the Containerfile runs on the build platform only, so the
   # arm64 build runs no Node under QEMU. The step pushes with SBOM and provenance and signs the
   # index by digest. A version that is already in the registry is only signed, never built again.
   site-landing:
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -240,11 +259,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # The token asks the GitHub API whether the package exists, for a registry answer of denied.
+      # The content is that of the tag, the build recipe is that of the workflow. The checkout
+      # is the tag, so a workflow of an older commit would build with the tag's recipe.
+      - name: Take the build recipe from the commit of the run
+        run: |
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- build/docs/Containerfile build/landing/Containerfile
       - run: task release:site-image NAME=landing PUBLISH=true
         env:
           GH_TOKEN: ${{ github.token }}
 
   site-docs:
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -268,6 +294,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The content is that of the tag, the build recipe is that of the workflow. See the job
+      # site-landing.
+      - name: Take the build recipe from the commit of the run
+        run: |
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- build/docs/Containerfile build/landing/Containerfile
       - run: task release:site-image NAME=docs PUBLISH=true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -275,7 +307,7 @@ jobs:
   # The chart comes after the images it points at. Its version must be the version of the tag,
   # which the release pull request writes into Chart.yaml.
   chart:
-    needs: [site-landing, site-docs]
+    needs: [preflight, site-landing, site-docs]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
