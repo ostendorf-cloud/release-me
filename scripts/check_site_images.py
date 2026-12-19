@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -200,6 +201,33 @@ def stop_and_check_exit(engine: str, container: str) -> list[str]:
     )
 
 
+def asset_paths(body: str) -> dict[str, str]:
+    """The path of the favicon and of the first `_nuxt` asset that a page links, when it has one."""
+    found: dict[str, str] = {}
+    icon = re.search(r'<link[^>]*rel="icon"[^>]*href="([^"]+)"', body)
+    if icon:
+        found["favicon"] = icon.group(1)
+    asset = re.search(r'(?:href|src)="(/[^"]*_nuxt/[^"]+)"', body)
+    if asset:
+        found["_nuxt asset"] = asset.group(1)
+    return found
+
+
+def asset_findings(name: str, body: str, prefix: str, base: str) -> list[str]:
+    """Findings when the favicon or a `_nuxt` asset is not below the base path and served."""
+    found = asset_paths(body)
+    findings = []
+    for label in ("favicon", "_nuxt asset"):
+        path = found.get(label)
+        if path is None:
+            findings.append(f"{name}: the start page links no {label}")
+        elif not path.startswith(prefix + "/") or fetch(base + path)[0] != 200:
+            findings.append(
+                f"{name}: the {label} {path} is not served below {prefix or '/'}"
+            )
+    return findings
+
+
 def check_published(engine: str, name: str, container: str) -> list[str]:
     """Reads real answers from an image that publishes its port."""
     base = f"http://{published_address(engine, container)}"
@@ -219,6 +247,7 @@ def check_published(engine: str, name: str, container: str) -> list[str]:
         and EXAMPLE_ENV["landing"]["STATIC_SERVER_VAR_DOCS_URL"] not in body
     ):
         findings.append("landing: the link to the documentation is not in the page")
+    findings += asset_findings(name, body, PREFIXES[name], base)
     if fetch(prefix + "/healthz")[0] != 200:
         findings.append(f"{name}: /healthz does not answer 200")
     if fetch(prefix + "/.env")[0] != 404:

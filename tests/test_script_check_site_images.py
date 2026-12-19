@@ -4,6 +4,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -158,6 +159,34 @@ class Commands(unittest.TestCase):
             self.assertTrue(
                 image_check.PAGES[name].startswith(image_check.PREFIXES[name] or "/")
             )
+
+
+class Assets(unittest.TestCase):
+    page = (
+        '<link rel="icon" type="image/svg+xml" href="/docs/favicon.svg">'
+        '<script src="/docs/_nuxt/a.js">'
+    )
+
+    def test_the_paths_of_the_favicon_and_a_nuxt_asset_are_read(self) -> None:
+        self.assertEqual(
+            image_check.asset_paths(self.page),
+            {"favicon": "/docs/favicon.svg", "_nuxt asset": "/docs/_nuxt/a.js"},
+        )
+
+    def test_a_favicon_outside_the_base_path_is_found(self) -> None:
+        page = self.page.replace('href="/docs/favicon.svg"', 'href="/favicon.svg"')
+        with mock.patch.object(image_check, "fetch", return_value=(200, {}, "")):
+            findings = image_check.asset_findings(
+                "docs", page, "/docs", "http://127.0.0.1:1"
+            )
+        self.assertEqual(len(findings), 1)
+        self.assertIn("favicon /favicon.svg is not served below /docs", findings[0])
+
+    def test_a_page_without_assets_is_found(self) -> None:
+        findings = image_check.asset_findings(
+            "docs", "<html>", "/docs", "http://127.0.0.1:1"
+        )
+        self.assertEqual(len(findings), 2)
 
 
 if __name__ == "__main__":
