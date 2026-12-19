@@ -28,7 +28,7 @@ Commands:
   check       config, labels and token valid
   comment     apply a release-as or release-notes comment command
   migrate     translate a release-please configuration, nothing written
-  version     print the version
+  version     print the version, the same as --version
 `
 
 // Run executes the command named by args[0] and returns the process exit
@@ -43,8 +43,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
-	case "version":
-		fmt.Fprintln(stdout, Version)
+	case "version", "--version":
+		fmt.Fprintf(stdout, "release-me %s\n", Version)
 		return 0
 	case "next":
 		return runNext(args[1:], stdout, stderr)
