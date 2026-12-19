@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 	forgegitlab "github.com/ostendorf-cloud/release-me/internal/forge/gitlab"
@@ -167,6 +168,140 @@ func TestPullRequestsFollowsPagination(t *testing.T) {
 	want := []forge.PullRequest{{Number: 1, Title: "first"}, {Number: 2, Title: "second"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PullRequests() = %+v, want %+v", got, want)
+	}
+}
+
+// retryServer answers every merge request creation with the status and body
+// of its first element, one element per call, and the last element for every
+// call after. It counts the calls.
+func retryServer(t *testing.T, answers []retryAnswer) (*forgegitlab.Forge, func() int) {
+	t.Helper()
+	var mu sync.Mutex
+	calls := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		answer := answers[min(calls, len(answers)-1)]
+		calls++
+		mu.Unlock()
+		w.WriteHeader(answer.status)
+		fmt.Fprint(w, answer.body)
+	})
+	f, _ := newTestForge(t, mux)
+	forgegitlab.SetBranchLagDelay(f, 0)
+	return f, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls
+	}
+}
+
+type retryAnswer struct {
+	status int
+	body   string
+}
+
+const (
+	noBranchJSON = `{"message":{"source_branch":["does not exist"]}}`
+	createdJSON  = `{"iid": 7, "title": "chore(main): release v0.1.0"}`
+)
+
+func TestCreatePullRequestWaitsForABranchTheAPIDoesNotListYet(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		answers   []retryAnswer
+		wantCalls int
+		wantErr   bool
+	}{
+		{
+			name:      "the structured answer is retried until the merge request exists",
+			answers:   []retryAnswer{{400, noBranchJSON}, {400, noBranchJSON}, {201, createdJSON}},
+			wantCalls: 3,
+		},
+		{
+			name:      "an answer that is plain text still counts as the same one",
+			answers:   []retryAnswer{{400, `source_branch does not exist`}, {201, createdJSON}},
+			wantCalls: 2,
+		},
+		{
+			name:      "the tries are bounded",
+			answers:   []retryAnswer{{400, noBranchJSON}},
+			wantCalls: forgegitlab.BranchLagAttempts,
+			wantErr:   true,
+		},
+		{
+			name:      "another complaint about the same branch is returned at once",
+			answers:   []retryAnswer{{400, `{"message":{"source_branch":["is invalid"]}}`}},
+			wantCalls: 1,
+			wantErr:   true,
+		},
+		{
+			name:      "another bad request is returned at once",
+			answers:   []retryAnswer{{400, `{"message":{"title":["is too long"]}}`}},
+			wantCalls: 1,
+			wantErr:   true,
+		},
+		{
+			name:      "a missing branch named in another field is not retried",
+			answers:   []retryAnswer{{400, `{"message":{"target_branch":["does not exist"]}}`}},
+			wantCalls: 1,
+			wantErr:   true,
+		},
+		{
+			name:      "a status other than 400 is returned at once",
+			answers:   []retryAnswer{{500, noBranchJSON}},
+			wantCalls: 1,
+			wantErr:   true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, calls := retryServer(t, tc.answers)
+
+			got, err := f.CreatePullRequest(context.Background(), "owner", "repo", "main", "release-me/main",
+				"chore(main): release v0.1.0", "body", nil, false)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("CreatePullRequest() error = %v, want error: %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && got.Number != 7 {
+				t.Fatalf("number = %d, want 7", got.Number)
+			}
+			if calls() != tc.wantCalls {
+				t.Fatalf("calls = %d, want %d", calls(), tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestCreatePullRequestStopsWaitingWhenTheContextEnds(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	calls := 0
+	ctx, cancel := context.WithCancel(context.Background())
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		// The caller gives up after the first answer, while the wait before
+		// the second try is an hour long.
+		cancel()
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, noBranchJSON)
+	})
+	f, _ := newTestForge(t, mux)
+	forgegitlab.SetBranchLagDelay(f, time.Hour)
+
+	_, err := f.CreatePullRequest(ctx, "owner", "repo", "main", "release-me/main", "t", "b", nil, false)
+	if err == nil {
+		t.Fatal("CreatePullRequest() error = nil, want the answer of the first try")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1: a canceled context ends the wait", calls)
 	}
 }
 

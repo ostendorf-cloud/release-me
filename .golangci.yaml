@@ -3,6 +3,8 @@ version: "2"
 
 run:
   timeout: 5m
+  # The GitLab integration test of tests/gitlab compiles only with this tag.
+  build-tags: [gitlab]
 
 linters:
   default: none
