@@ -93,6 +93,26 @@ task check   # every check this repository runs in CI, in parallel
 
 `task --list` shows the individual checks, `check:<name>`, if you want to run just one.
 
+## Build from source
+
+```sh
+task build            # the binary in bin/release-me
+task run -- next      # run the CLI from source, arguments after --
+task build:release    # a local snapshot release with goreleaser
+```
+
+## Documentation and landing page
+
+```sh
+task dev:docs        # serve the documentation with reload on port 3100
+task dev:landing     # serve the landing page with reload on port 3200
+```
+
+Documentation pages exist in English under `docs/` and in German under `docs/de/`. A change to
+a page changes both.
+
+## Integration test
+
 `task test:gitlab` runs release-me against a real GitLab CE in a container: it opens a release
 merge request, updates it, and tags and releases after the merge. It needs Podman or Docker with
 8 GB of memory and takes about five minutes. `COMPOSE` names the compose command, default
