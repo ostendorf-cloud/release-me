@@ -7,4 +7,9 @@ changelog-source: squash
 files:
   - path: VERSION
   - path: ci/gitlab-ci.yaml
+  - path: charts/release-me/Chart.yaml
+    updater: helm
+  - path: charts/release-me/Chart.yaml
+    updater: yaml
+    key: appVersion
 github-release-draft-until-assets-attach: true
