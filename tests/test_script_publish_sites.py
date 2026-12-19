@@ -50,6 +50,28 @@ class Recorder:
         return [c for c in self.commands if " ".join(c).startswith(prefix)]
 
 
+class FailingPushes(Recorder):
+    """A registry that refuses the first `count` pushes of a chart, as ghcr does for the first
+    push of a new package. After a refused push the chart is still not there."""
+
+    def __init__(
+        self, count: int, answers: dict[str, str], fail: dict[str, str]
+    ) -> None:
+        super().__init__(answers, fail)
+        self.refusals = count
+
+    def __call__(
+        self, command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None
+    ) -> str:
+        if list(command)[:2] == ["helm", "push"] and self.refusals > 0:
+            self.refusals -= 1
+            self.commands.append(list(command))
+            raise subprocess.CalledProcessError(
+                1, list(command), output="Error: not found"
+            )
+        return super().__call__(command, env, stdin)
+
+
 class Tags(unittest.TestCase):
     def test_a_release_tag_gives_its_version(self) -> None:
         self.assertEqual(release.version_from_tag("v1.2.3"), "1.2.3")
@@ -268,6 +290,41 @@ class Chart(unittest.TestCase):
             run.started("cosign sign")[0],
             ["cosign", "sign", "--yes", f"ghcr.io/owner/charts/release-me@{DIGEST}"],
         )
+
+    def test_a_refused_first_push_is_tried_again_after_a_wait(self) -> None:
+        run = FailingPushes(
+            1,
+            {"helm push": f"Digest: {DIGEST}"},
+            {"helm pull": "not found", "cosign verify": "no signatures found"},
+        )
+        sleeps: list[float] = []
+        release.release_chart(
+            run,
+            TAG,
+            "Owner",
+            REPO,
+            True,
+            chart_file=self.chart_file(CHART),
+            sleep=sleeps.append,
+        )
+        self.assertEqual(len(run.started("helm push")), 2)
+        self.assertEqual(sleeps, [release.CHART_PUSH_WAIT_SECONDS])
+        self.assertEqual(len(run.started("cosign sign")), 1)
+
+    def test_a_push_that_is_refused_every_time_fails_the_run(self) -> None:
+        run = FailingPushes(99, {}, {"helm pull": "not found"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.release_chart(
+                run,
+                TAG,
+                "Owner",
+                REPO,
+                True,
+                chart_file=self.chart_file(CHART),
+                sleep=lambda _seconds: None,
+            )
+        self.assertEqual(len(run.started("helm push")), release.CHART_PUSH_ATTEMPTS)
+        self.assertEqual(run.started("cosign sign"), [])
 
     def test_a_published_chart_is_never_pushed_again(self) -> None:
         run = Recorder(answers={"helm pull": f"Digest: {DIGEST}"})
