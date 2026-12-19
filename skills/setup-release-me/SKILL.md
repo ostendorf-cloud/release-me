@@ -28,9 +28,9 @@ to release it with release-me. A repository on release-please goes to the
 
 ### 1. Survey
 
-Read the repository; every row below comes from a command or a file, never from a guess.
+Read the repository. Every row below comes from a command or a file, never from a guess.
 
-- **Forge and merge methods:**
+- Query the forge for the default branch and the allowed merge methods:
 
   ```sh
   gh api graphql -F owner='{owner}' -F name='{repo}' --jq .data.repository -f query='
@@ -42,26 +42,27 @@ Read the repository; every row below comes from a command or a file, never from 
   push access.
 
   A repository off GitHub ends the run here: release-me releases through the GitHub API.
-- **Release tooling already present:** a `release-please-config.json` hands the run to the
+- A `release-please-config.json` hands the run to the
   `migrate-release-please-to-release-me` skill, an optional call: where it is not installed,
-  the run ends here and names the release-please setup as the reason. Any other tool
+  the run ends here and names the release-please setup as the reason. Any other release tool
   (`.releaserc*`, `.changeset/`, a workflow running semantic-release) is named in the plan and
   removed in the same change, because two tools tagging one history race each other.
-- **Existing tags:** `git tag --list --sort=-v:refname | head -20`. Their scheme becomes the tag
-  prefix, so release-me continues from the last one: `vX.Y.Z` is the implicit main component,
-  `name@vX.Y.Z` a component with `tag-prefix: name@v`.
-- **Components:** each separately versioned package and the file carrying its version
-  (`package.json`, `Chart.yaml`, `Cargo.toml`, `pyproject.toml`, a Go constant). One package at
-  the root is the implicit main component and needs no `components` key.
-- **Version to pin:** `gh api repos/ostendorf-cloud/release-me/releases/latest --jq .tag_name`.
-  Without a release, a 404, there is nothing to pin, and the run ends with that finding.
+- List the existing tags with `git tag --list --sort=-v:refname | head -20`. Their scheme
+  becomes the tag prefix, so release-me continues from the last one: `vX.Y.Z` is the implicit
+  main component, `name@vX.Y.Z` a component with `tag-prefix: name@v`.
+- Find each separately versioned package and the file carrying its version (`package.json`,
+  `Chart.yaml`, `Cargo.toml`, `pyproject.toml`, a Go constant). Each is a component. One package
+  at the root is the implicit main component and needs no `components` key.
+- Find the version to pin with
+  `gh api repos/ostendorf-cloud/release-me/releases/latest --jq .tag_name`. Without a release,
+  a 404, there is nothing to pin, and the run ends with that finding.
 
 Done when a survey table lists forge, merge methods, every component with its path, version
 file and tag scheme, and the pinned version, each row filled or marked absent.
 
 ### 2. Decide
 
-Four choices belong to the human; ask each once, recommendation first:
+Four choices belong to the human, so ask each once, recommendation first:
 
 - **Versioning**, only with more than one component: `independent` (each its own line),
   `linked` (one shared line, only changed components release) or `locked` (one shared line,
@@ -69,20 +70,20 @@ Four choices belong to the human; ask each once, recommendation first:
 - **Release pull requests**, only with more than one component and not `locked`, which always
   shares one: `per-component` (the default, one each) or `shared` (one for every component with
   something to release), written as `release-pull-request: shared`. A shared title names every
-  component and version and must fit GitHub's 256 characters, about eight 20-character names;
+  component and version and must fit GitHub's 256 characters, about eight 20-character names.
   `pr` refuses a longer one, so recommend `per-component` for a larger family. A body with
-  several components, `shared` or `locked`, gives each a `## <name>` heading by default; leave
+  several components, `shared` or `locked`, gives each a `## <name>` heading by default. Leave
   `release-pull-request-layout` out unless the human asks for `details` or `compact`.
-  Every release pull request body opens with a collapsed "How this release works" guide; leave
+  Every release pull request body opens with a collapsed "How this release works" guide. Leave
   `release-pull-request-guide` out too, and write `release-pull-request-guide: false` only
   when the human asks to drop it.
   Leave
   `release-pull-request-title` and `release-pull-request-shared-title` out unless the human
   asks for another title.
-- **Pre-releases:** wanted, or turned off with `alpha`, `beta` and `rc` set to `false` under
+- Pre-releases are wanted, or turned off with `alpha`, `beta` and `rc` set to `false` under
   `labels.prerelease`, so the repository needs only the pending and tagged labels. A type of
   another name, such as `next`, goes under `labels.prerelease` too, with its own label.
-- **Token:** a GitHub App (recommended: its release pull requests trigger checks and the
+- Use a GitHub App token (recommended: its release pull requests trigger checks and the
   release commit is attributed to its bot) or a repository token.
 
 Everything else is derived:
@@ -118,7 +119,7 @@ write after confirmation:
 - `release-me.yaml` at the repository root, carrying only keys that differ from the defaults.
 - The labels: every one `release-me.yaml` names, compared against
   `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'`. Each missing one is listed
-  for the human to create; labels are repository settings, and the skill creates none.
+  for the human to create. Labels are repository settings, and the skill creates none.
 - `.github/workflows/release.yaml` from `docs/04.reference/3.github-action.md`'s "Triggering the
   workflow" section:
   `push` to the default
@@ -142,17 +143,17 @@ mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me check
 mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me next
 ```
 
-- `check` passes. It needs the token in the environment; without one locally, report that the
+- `check` passes. It needs the token in the environment. Without one locally, report that the
   check is still open instead of calling the setup proven.
 - `next` prints one line per component. A component with existing tags continues from its last
-  one; one that reports its initial version despite such tags has the wrong prefix, and the run
+  one. One that reports its initial version despite such tags has the wrong prefix, and the run
   goes back to step 1.
 
 Done when both outputs are shown to the human.
 
 ## Guardrails
 
-- Hand the change over uncommitted; the human commits and pushes it.
+- Hand the change over uncommitted, and the human commits and pushes it.
 - Labels and other repository settings are reported, never changed: the human creates the
   missing labels.
 - Tags are release-me's from the first run on: the setup creates none.

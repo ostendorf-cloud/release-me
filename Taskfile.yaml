@@ -239,6 +239,7 @@ tasks:
       - check:scripts-test
       - check:smoke
       - check:spelling
+      - check:wording
       - check:yaml-lint
 
   check:smoke:
@@ -266,6 +267,11 @@ tasks:
     desc: English text uses American spelling. A line marked spelling-ok with a reason is exempt
     cmds:
       - python scripts/check_spelling.py
+
+  check:wording:
+    desc: Prose has none of the patterns of generated text that a script finds. A line marked wording-ok with a reason is exempt
+    cmds:
+      - python scripts/check_wording.py
 
   check:actions-lint:
     desc: GitHub Actions workflow lint
