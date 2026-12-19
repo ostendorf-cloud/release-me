@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.9.0](https://github.com/ostendorf-cloud/release-me/compare/v0.8.0...v0.9.0) (2026-12-19)
+
+### Features
+
+- **cli:** accept --version and version ([#270](https://github.com/ostendorf-cloud/release-me/pull/270))
+
+### Bug Fixes
+
+- **landing:** show the flag of the current language in the switch ([#273](https://github.com/ostendorf-cloud/release-me/pull/273))
+- serve the documentation on docs.release-me.dev ([#272](https://github.com/ostendorf-cloud/release-me/pull/272))
+
 ## [v0.8.0](https://github.com/ostendorf-cloud/release-me/compare/v0.7.0...v0.8.0) (2026-12-19)
 
 ### Features
