@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # The base image is static-server, pinned by tag and digest. The digest is the one of the
 # multi-platform index. A check or a release build can pass another base with --build-arg BASE.
-ARG BASE=ghcr.io/ostendorf-cloud/static-server:0.1.0@sha256:606313dfea246a880ee8e49506c37588be99e5d532eefcf8e0e25fa91e1d081a
+ARG BASE=ghcr.io/ostendorf-cloud/static-server:0.1.1@sha256:464755c9c811b66ee716abceeb35f3025580157a89ca29b04c4c11b862077639
 
 # The Node and pnpm versions match mise.toml.
 # The site does not depend on the architecture, so this stage runs on the build platform only.
