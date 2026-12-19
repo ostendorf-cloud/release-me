@@ -55,6 +55,9 @@ func TestDoPRKeepsTheLineEndingsTheRepositoryStores(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, origin := newPRRepo(t)
 			writeConfig(t, dir, "files:\n  - path: version.txt\n")
+			// The files are committed as written, whatever the machine sets: git for
+			// Windows turns core.autocrlf on, which would store the CRLF files as LF.
+			runGit(t, dir, "config", "core.autocrlf", "false")
 			if tc.attributes != "" {
 				writeAndCommit(t, dir, ".gitattributes", tc.attributes, "chore: add the attributes")
 			}
