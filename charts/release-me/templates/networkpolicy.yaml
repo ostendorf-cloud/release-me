@@ -1,0 +1,49 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- if .Values.networkPolicyEnabled }}
+{{- range $component := list "landing" "docs" }}
+{{- $values := index $.Values $component }}
+{{- if $values.enabled }}
+{{- $ctx := dict "root" $ "component" $component }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "release-me.componentName" $ctx }}
+  labels:
+    {{- include "release-me.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "release-me.selectorLabels" $ctx | nindent 6 }}
+  # The server makes no outbound call, so only ingress is restricted.
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: http
+          protocol: TCP
+      {{- with $.Values.networkPolicyIngressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- /* Without sources there is no rule: nothing may reach the metrics port. */}}
+    {{- if and $values.metricsEnabled $.Values.networkPolicyMetricsFrom }}
+    - ports:
+        - port: metrics
+          protocol: TCP
+      from:
+        {{- toYaml $.Values.networkPolicyMetricsFrom | nindent 8 }}
+    {{- end }}
+    {{- /* The test pods of `helm test` request the Service, so they may reach the site port. */}}
+    - ports:
+        - port: http
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "release-me.name" $ }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              release-me-role: test
+{{- end }}
+{{- end }}
+{{- end }}

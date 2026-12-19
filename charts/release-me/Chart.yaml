@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: release-me
+description: The landing page and the documentation of release-me, served by static-server.
+type: application
+# The release sets version and appVersion to the release version.
+version: 0.7.0
+appVersion: "0.7.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/ostendorf-cloud/release-me
+sources:
+  - https://github.com/ostendorf-cloud/release-me
+keywords:
+  - release-me
+  - static-site
