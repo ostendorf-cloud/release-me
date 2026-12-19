@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.8.0](https://github.com/ostendorf-cloud/release-me/compare/v0.7.0...v0.8.0) (2026-12-19)
+
+### Features
+
+- package the sites as images and a Helm chart ([#263](https://github.com/ostendorf-cloud/release-me/pull/263))
+- build and test on Windows ([#258](https://github.com/ostendorf-cloud/release-me/pull/258))
+- **landing:** new look, install switch and comparison ([#257](https://github.com/ostendorf-cloud/release-me/pull/257))
+- **landing:** add the landing page ([#253](https://github.com/ostendorf-cloud/release-me/pull/253))
+
+### Bug Fixes
+
+- **release:** try the first push of the chart again ([#268](https://github.com/ostendorf-cloud/release-me/pull/268))
+- **scripts:** align the spelling word list ([#256](https://github.com/ostendorf-cloud/release-me/pull/256))
+
 ## [v0.7.0](https://github.com/ostendorf-cloud/release-me/compare/v0.6.0...v0.7.0) (2026-12-18)
 
 ### Features
