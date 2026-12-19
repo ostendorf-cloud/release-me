@@ -39,9 +39,11 @@ services:
       - ${GITLAB_TEST_DIR:?}/ssl/ca.pem:/etc/ssl/gitlab-ca.pem:ro
 
   runner:
-    # The image the GitLab job template of this repository runs on.
-    image: docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
-    command: ["sleep", "infinity"]
+    # Alpine with git and the CA bundle installed, pinned by digest, so no package is
+    # installed at test time. The job template of this repository runs on Alpine too.
+    image: docker.io/alpine/git:2.56.1@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1
+    # The image starts git as its entrypoint.
+    entrypoint: ["sleep", "infinity"]
     volumes:
       - ${GITLAB_TEST_DIR:?}/bin:/opt/release-me:ro
       - ${GITLAB_TEST_DIR:?}/ssl/ca.pem:/etc/ssl/gitlab-ca.pem:ro

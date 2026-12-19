@@ -36,16 +36,22 @@ jobs:
         with:
           filters: |
             gitlab:
-              - 'internal/forge/**'
+              - 'internal/**'
+              - 'cmd/**'
+              - 'go.mod'
+              - 'go.sum'
               - 'ci/gitlab-ci.yaml'
               - 'tests/gitlab/**'
+              - 'Taskfile.yaml'
               - '.github/workflows/gitlab-integration.yaml'
 
   gitlab-integration:
     needs: changes
     if: github.event_name == 'push' || needs.changes.outputs.gitlab == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Ten minutes above the go test timeout of the task (45), so Go prints its goroutine dump
+    # before the runner cancels the job.
+    timeout-minutes: 55
     env:
       COMPOSE: docker compose
     steps:

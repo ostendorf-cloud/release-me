@@ -38,6 +38,9 @@ type Forge struct {
 	baseURL string
 	token   string
 	client  *http.Client
+	// branchLagDelay is the base of the wait between two tries to open a merge
+	// request for a branch the API does not list yet.
+	branchLagDelay time.Duration
 }
 
 // New builds a Forge against baseURL, or DefaultBaseURL when baseURL is
@@ -50,6 +53,8 @@ func New(baseURL, token string) *Forge {
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		token:   token,
 		client:  &http.Client{CheckRedirect: refuseHostChange},
+
+		branchLagDelay: defaultBranchLagDelay,
 	}
 }
 
@@ -234,11 +239,11 @@ func (f *Forge) CreatePullRequest(
 	return result, nil
 }
 
-// branchLagAttempts and branchLagDelay bound the wait for a branch that was
-// just pushed to show up in the API.
+// branchLagAttempts and defaultBranchLagDelay bound the wait for a branch that
+// was just pushed to show up in the API.
 const (
-	branchLagAttempts = 6
-	branchLagDelay    = time.Second
+	branchLagAttempts     = 6
+	defaultBranchLagDelay = time.Second
 )
 
 // createMergeRequest posts the merge request. A self hosted GitLab can answer
@@ -250,22 +255,40 @@ func (f *Forge) createMergeRequest(ctx context.Context, path string, payload map
 	for attempt := 1; ; attempt++ {
 		var resp *reply
 		resp, err = f.do(ctx, http.MethodPost, path, payload, out)
-		if err == nil || attempt == branchLagAttempts || !branchNotYetVisible(resp, err) {
+		if err == nil || attempt == branchLagAttempts || !branchNotYetVisible(resp) {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(time.Duration(attempt) * branchLagDelay):
+		case <-time.After(time.Duration(attempt) * f.branchLagDelay):
 		}
 	}
 }
 
-// branchNotYetVisible reports whether err is GitLab's 400 for a source branch
-// the API does not list yet.
-func branchNotYetVisible(resp *reply, err error) bool {
-	return resp != nil && resp.StatusCode == http.StatusBadRequest &&
-		strings.Contains(err.Error(), "source_branch") && strings.Contains(err.Error(), "does not exist")
+// branchNotYetVisible reports whether resp is GitLab's 400 for a source branch
+// the API does not list yet. GitLab answers {"message":{"source_branch":
+// ["does not exist"]}}, which is read as JSON. A body that is not that shape
+// falls back to a plain text match on the same two phrases.
+func branchNotYetVisible(resp *reply) bool {
+	if resp == nil || resp.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	var parsed struct {
+		Message struct {
+			SourceBranch []string `json:"source_branch"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(resp.Body, &parsed); err == nil && len(parsed.Message.SourceBranch) > 0 {
+		for _, m := range parsed.Message.SourceBranch {
+			if strings.Contains(m, "does not exist") {
+				return true
+			}
+		}
+		return false
+	}
+	text := string(resp.Body)
+	return strings.Contains(text, "source_branch") && strings.Contains(text, "does not exist")
 }
 
 // UpdatePullRequest implements forge.Forge. The draft marker lives in the
@@ -759,10 +782,11 @@ func changelogVersion(tag string) string {
 }
 
 // reply is what a caller keeps of a response once its body is read and
-// closed: the status code and the headers.
+// closed: the status code, the headers and the raw body.
 type reply struct {
 	StatusCode int
 	Header     http.Header
+	Body       []byte
 }
 
 // do sends one GitLab API request and decodes a JSON response into out when
@@ -801,6 +825,7 @@ func (f *Forge) do(ctx context.Context, method, path string, body, out any) (*re
 	if err != nil {
 		return rep, fmt.Errorf("gitlab: read response from %s: %w", path, err)
 	}
+	rep.Body = data
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return rep, fmt.Errorf("gitlab: %s %s: status %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))

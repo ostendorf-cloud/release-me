@@ -89,8 +89,8 @@ func TestReleaseMeAgainstGitLab(t *testing.T) {
 
 	t.Run("check passes and creates the missing labels", func(t *testing.T) {
 		out := g.releaseMe(t, "check")
-		if !strings.Contains(out, "ok") {
-			t.Fatalf("check did not print ok:\n%s", out)
+		if !slices.Contains(trimmedLines(out), "ok") {
+			t.Fatalf("check did not print a line that is \"ok\":\n%s", out)
 		}
 		labels := g.projectLabels(t)
 		for _, want := range []string{"release: pending", "release: tagged", "team: platform"} {
@@ -168,11 +168,57 @@ func TestReleaseMeAgainstGitLab(t *testing.T) {
 	})
 
 	t.Run("a second run changes nothing", func(t *testing.T) {
+		tagBefore := g.tag(t, "v0.2.0").Commit.ID
+		headBefore := g.branchHead(t, "main")
 		g.releaseMe(t, "run")
 		if open := g.openReleaseRequests(t); len(open) != 0 {
 			t.Errorf("a run without new commits opened %d merge request(s)", len(open))
 		}
+		if got := g.tag(t, "v0.2.0").Commit.ID; got != tagBefore {
+			t.Errorf("tag v0.2.0 moved from %s to %s", tagBefore, got)
+		}
+		if got := g.branchHead(t, "main"); got != headBefore {
+			t.Errorf("main moved from %s to %s", headBefore, got)
+		}
+		if releases := g.releaseTags(t); !slices.Equal(releases, []string{"v0.2.0"}) {
+			t.Errorf("releases = %v, want exactly v0.2.0", releases)
+		}
 	})
+}
+
+// trimmedLines splits text into lines without surrounding white space.
+func trimmedLines(text string) []string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	return lines
+}
+
+func (g *instance) branchHead(t *testing.T, branch string) string {
+	t.Helper()
+	var b struct {
+		Commit struct {
+			ID string `json:"id"`
+		} `json:"commit"`
+	}
+	g.api(t, http.MethodGet, "/projects/"+projectID()+"/repository/branches/"+url.PathEscape(branch), nil, &b)
+	return b.Commit.ID
+}
+
+// releaseTags lists the tag of every release of the project.
+func (g *instance) releaseTags(t *testing.T) []string {
+	t.Helper()
+	var releases []struct {
+		TagName string `json:"tag_name"`
+	}
+	g.api(t, http.MethodGet, "/projects/"+projectID()+"/releases?per_page=100", nil, &releases)
+	tags := make([]string, 0, len(releases))
+	for _, r := range releases {
+		tags = append(tags, r.TagName)
+	}
+	slices.Sort(tags)
+	return tags
 }
 
 // start boots GitLab and the runner, and returns once GitLab accepts the token
@@ -215,7 +261,6 @@ func start(t *testing.T) *instance {
 	g.waitReady(t)
 	g.createToken(t)
 
-	g.runnerExec(t, nil, "apk", "add", "--no-cache", "git", "ca-certificates")
 	g.runnerExec(t, strings.NewReader(g.token), "sh", "-c", "umask 077 && cat > "+tokenPath)
 	return g
 }
