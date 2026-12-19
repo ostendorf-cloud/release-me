@@ -3,7 +3,7 @@
 """Builds the release-me binary and runs it end to end on a scratch repository.
 
 The check runs on every system the CLI ships for. It proves that the binary starts
-(`version`), that it reads a configuration and finds the forge of the origin remote
+(`version` and `--version`), that it reads a configuration and finds the forge of the origin remote
 (`check`), and that it walks the history with git (`next`). No network is used: the
 scratch repository points at a host that is never contacted, and the token variables
 are removed, so `check` stops at the missing token before any request.
@@ -86,10 +86,11 @@ def run(
 
 def judge_version(result: subprocess.CompletedProcess[str]) -> str:
     """An error message, or an empty string when `version` printed the built version."""
-    if result.returncode != 0 or result.stdout.strip() != VERSION:
+    want = f"release-me {VERSION}\n"
+    if result.returncode != 0 or result.stdout != want:
         return (
             f"release-me version exited {result.returncode} and printed "
-            f"{result.stdout.strip()!r}, want {VERSION!r}: {result.stderr.strip()}"
+            f"{result.stdout!r}, want {want!r}: {result.stderr.strip()}"
         )
     return ""
 
@@ -154,6 +155,7 @@ def smoke(root: Path, platform: str, environment: Mapping[str, str]) -> list[str
         env = clean_environment(environment)
         steps = (
             ("version", judge_version),
+            ("--version", judge_version),
             ("check", judge_check),
             ("next", judge_next),
         )
@@ -175,7 +177,9 @@ def main(argv: Sequence[str]) -> int:
         print(problem, file=sys.stderr)
     if problems:
         return 1
-    print(f"{sys.platform}: version, check and next work on the built binary")
+    print(
+        f"{sys.platform}: version, --version, check and next work on the built binary"
+    )
     return 0
 
 

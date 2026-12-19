@@ -30,8 +30,13 @@ class CheckSmokeTest(unittest.TestCase):
         self.assertEqual(check_smoke.clean_environment(environment), {"PATH": "/bin"})
 
     def test_version_must_print_the_built_version(self) -> None:
-        self.assertEqual(check_smoke.judge_version(result(0, "0.0.0-smoke\n")), "")
-        self.assertNotEqual(check_smoke.judge_version(result(0, "dev\n")), "")
+        self.assertEqual(
+            check_smoke.judge_version(result(0, "release-me 0.0.0-smoke\n")), ""
+        )
+        self.assertNotEqual(check_smoke.judge_version(result(0, "0.0.0-smoke\n")), "")
+        self.assertNotEqual(
+            check_smoke.judge_version(result(0, "release-me dev\n")), ""
+        )
         self.assertNotEqual(check_smoke.judge_version(result(1)), "")
 
     def test_check_needs_the_forge_line_and_the_missing_token_without_a_config_problem(

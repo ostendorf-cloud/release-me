@@ -19,7 +19,10 @@ func TestRun(t *testing.T) {
 		wantErr  string
 	}{
 		{name: "prints usage without a command", args: nil, wantCode: 2, wantErr: "Usage:"},
-		{name: "prints the version", args: []string{"version"}, wantCode: 0, wantOut: "dev"},
+		{name: "prints the version", args: []string{"version"}, wantCode: 0, wantOut: "release-me dev\n"},
+		{name: "prints the version on the flag", args: []string{"--version"}, wantCode: 0, wantOut: "release-me dev\n"},
+		{name: "prints usage on the flag help", args: []string{"--help"}, wantCode: 0, wantOut: "Commands:"},
+		{name: "prints usage on the flag h", args: []string{"-h"}, wantCode: 0, wantOut: "Commands:"},
 		{name: "prints usage on help", args: []string{"help"}, wantCode: 0, wantOut: "Commands:"},
 		{name: "rejects an unknown command", args: []string{"ship"}, wantCode: 2, wantErr: `unknown command "ship"`},
 		{name: "rejects an unknown flag on pr", args: []string{"pr", "--nope"}, wantCode: 2, wantErr: "flag provided but not defined"},
