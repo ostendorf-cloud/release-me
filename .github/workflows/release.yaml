@@ -137,7 +137,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ostendorf-cloud/homebrew-tap
-          ref: 4ae0dcd61a042161cb5acbf48e4e7df8130f8ebf
+          ref: 812220b6bea3ac9174261f253b2ff35e6e0b936c
           path: tap-script
           persist-credentials: false
 
