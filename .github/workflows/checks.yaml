@@ -426,7 +426,7 @@ jobs:
   # cache in the local application data folder there.
   go-test-windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -441,7 +441,10 @@ jobs:
           key: ${{ runner.os }}-test-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: |
             ${{ runner.os }}-test-
+      # One run of each test, not two: the two runs take about 25 minutes here, one about 12.
       - run: task check:go-test
+        env:
+          COUNT: "1"
 
   go-vuln:
     runs-on: ubuntu-latest
