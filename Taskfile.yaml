@@ -269,7 +269,7 @@ tasks:
       - python scripts/check_spelling.py
 
   check:wording:
-    desc: Markdown and locale files have none of the patterns of generated prose that a script finds, in English and German. A line with wording-ok and a reason is exempt, the paths in scripts/check_wording.py are not read
+    desc: Prose has none of the patterns of generated text that a script finds. A line marked wording-ok with a reason is exempt
     cmds:
       - python scripts/check_wording.py
 
