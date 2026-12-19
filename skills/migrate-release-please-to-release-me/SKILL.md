@@ -12,7 +12,7 @@ description: >-
 A **lossless** switch: after it, release-me continues every component from the tag
 release-please last cut, writes into the changelog release-please wrote, and nothing that
 consumed release-please's results is left waiting for a signal that never comes.
-`release-me migrate release-please` does the translation; this skill owns everything around it.
+`release-me migrate release-please` does the translation, and this skill owns everything around it.
 Read the references at the pinned release, never `main`, and take them over the README, which
 only summarizes them:
 `https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/04.reference/1.configuration.md`
@@ -32,19 +32,19 @@ the user wants release-me to take over. A repository with no release tool goes t
 
 ### 1. Survey
 
-Read the repository; every row below comes from a command or a file.
+Read the repository. Every row below comes from a command or a file.
 
-- **release-please files:** `release-please-config.json` and `.release-please-manifest.json`.
+- Find `release-please-config.json` and `.release-please-manifest.json`.
   Without the config the repository has nothing to migrate, and the run hands over to the
   `setup-release-me` skill, an optional call: where it is not installed, the run ends here and
   says the repository has no release-please setup.
-- **Workflows:** every file under `.github/workflows/` running
+- Find every file under `.github/workflows/` running
   `googleapis/release-please-action`, or calling a reusable workflow that does.
-- **Consumers of release-please's results:** every job or step reading its outputs
+- Find every consumer of release-please's results: every job or step reading its outputs
   (`releases_created`, `release_created`, `tag_name`, `paths_released`, `<path>--release_created`
   and the like), its labels, or its release pull request branch `release-please--*`. Step 4
-  maps each output through the table there; the labels and the branch have no output.
-- **Merge methods:** which of merge commit, squash and rebase the repository allows. Step 3
+  maps each output through the table there. The labels and the branch have no output.
+- Find which of merge commit, squash and rebase the repository allows. Step 3
   needs them to settle `changelog-source`, which the translation sets without asking.
 
   ```sh
@@ -56,15 +56,16 @@ Read the repository; every row below comes from a command or a file.
   GraphQL, because the REST repository endpoint returns the merge fields only to a token with
   push access, the same reason the `setup-release-me` skill asks this way.
 
-- **Tagging steps of its own:** every workflow step creating a tag, `git tag`, `gh api`
+- Find every workflow step creating a tag of its own, `git tag`, `gh api`
   `git/refs` or an action doing it, beside the release-please step. A repository with
   `skip-github-release` has one, and release-me tags the merge commit itself.
-- **Open release pull request:** `gh pr list --label "autorelease: pending" --state open`. One
-  that is open is merged or closed before the switch lands, so no release is half cut.
-- **Version to pin:** `gh api repos/ostendorf-cloud/release-me/releases/latest --jq .tag_name`.
+- Find an open release pull request with `gh pr list --label "autorelease: pending" --state open`.
+  One that is open is merged or closed before the switch lands, so no release is half cut.
+- Find the version to pin with
+  `gh api repos/ostendorf-cloud/release-me/releases/latest --jq .tag_name`.
   Without a release, a 404, there is nothing to pin, and the run ends with that finding.
-- **An earlier attempt:** a `release-me.yaml` already at the root is named in the plan; step 4
-  replaces it only after the human confirms.
+- A `release-me.yaml` already at the root is an earlier attempt. It is named in the plan, and
+  step 4 replaces it only after the human confirms.
 
 Done when the survey lists both files, every release-please workflow, every consumer with its
 file and line, the merge methods, every tagging step of the repository's own, the open release
@@ -110,7 +111,7 @@ chosen goes in the row, so the decision is visible rather than inherited.
 
 **Tags with `skip-github-release`** double up. release-please created no tag for a package with
 that key, so such a repository carries a tagging step of its own in its workflow. release-me
-tags the merge commit even with the key on. The row names that step and removes it; left in, the
+tags the merge commit even with the key on. The row names that step and removes it. Left in, the
 migrated repository tags the same version twice, the second one failing or moving a tag someone
 already consumed. `force-tag-creation: false` beside the key is refused when `release-me.yaml`
 loads, since nothing would ever create the tag.
@@ -120,12 +121,12 @@ release-me's is `true`, and `migrate` keeps release-me's where no package sets t
 drafts both create the tag during the release run and nothing changes. With
 `github-release-draft` or `github-release-draft-until-assets-attach`, release-me's tag exists
 while the draft waits, where release-please's appeared only when the release was published. Keep
-`true` where a later step checks out the tag; name the difference in the row either way.
+`true` where a later step checks out the tag. Name the difference in the row either way.
 
 **Workspaces** come from a `node-workspace`, `cargo-workspace` or `maven-workspace` plugin and
 override the release pull request choice below: a dependent releases in the same pull request
 as its dependency, so a `separate-pull-requests: true` beside such a plugin still becomes
-`release-pull-request: shared`, warned about. Each plugin option is warned about separately;
+`release-pull-request: shared`, warned about. Each plugin option is warned about separately.
 `always-link-local: false` carries over only beside a `node-workspace` plugin, and a single
 package has no workspace dependency to move, so the key is left out with a warning. `workspaces`
 moves manifest dependencies only, never a lockfile: list each lockfile the old setup bumped
@@ -138,7 +139,7 @@ under the dependent's `files`, with `npm-lock`, `cargo-lock` or `gemfile-lock`.
 | Value | What it means in release-me |
 | --- | --- |
 | `service-pack` | Maintenance releases of the last version without moving it, `1.2.3-sp.1` then `1.2.3-sp.2`. Semver reads that as a pre-release, so the GitHub release is one, the major tag stays put and the next stable version still counts from `1.2.3`. It works with `versioning: independent` only, and a pre-release label on its release pull request is refused, since `sp.N` is already that version's pre-release identifier. |
-| `dependency-manifest` | The bump rises to the largest dependency update among the changes, whatever their type. release-please read the update from a Java manifest; release-me reads it from the pull request title Dependabot or Renovate writes, so `chore(deps): bump react from 18.3.1 to 19.0.0` releases a major. A repository whose dependency pull requests carry another title shape gets ordinary bumps instead, and the row says so. |
+| `dependency-manifest` | The bump rises to the largest dependency update among the changes, whatever their type. release-please read the update from a Java manifest. release-me reads it from the pull request title Dependabot or Renovate writes, so `chore(deps): bump react from 18.3.1 to 19.0.0` releases a major. A repository whose dependency pull requests carry another title shape gets ordinary bumps instead, and the row says so. |
 
 **Versioning** is the human's too, asked whenever there is more than one component, since no
 warning names it: the translation is `independent`, or `locked` for a `linked-versions` group
@@ -148,7 +149,7 @@ release, which release-please has no equivalent for.
 
 **Release pull requests** follow release-please's `separate-pull-requests`, also silently:
 left out or `false`, its default, translates to `release-pull-request: shared`, one release pull
-request for every package as before; `true` keeps release-me's default of one per component.
+request for every package as before. `true` keeps release-me's default of one per component.
 `locked` always shares one. A shared title names every component and version and must fit
 GitHub's 256 characters, about eight 20-character names, or `pr` refuses it: with more packages,
 recommend `per-component`. Confirm the translated choice with the human alongside the
@@ -161,7 +162,7 @@ collapsed "How this release works" guide release-please never rendered: `migrate
 wants the body without it.
 `migrate` carries `pull-request-title-pattern` and
 `group-pull-request-title-pattern` over as `release-pull-request-title` and
-`release-pull-request-shared-title`; one it left out lacked a placeholder release-me reads the
+`release-pull-request-shared-title`. One it left out lacked a placeholder release-me reads the
 title back with, and the row offers the default title or a pattern carrying them.
 
 Its `pull-request-header` and `pull-request-footer` carry over as
@@ -210,9 +211,9 @@ and the release pull requests.
 Show the final `release-me.yaml`, the table, and the workflow diff, then change after
 confirmation:
 
-- **Configuration:** the settled translation copied from the temporary directory to
+- Copy the settled translation from the temporary directory to
   `release-me.yaml` at the repository root.
-- **Workflow:** replace the release-please step with `ostendorf-cloud/release-me/action` as
+- Replace the release-please step with `ostendorf-cloud/release-me/action` as
   `docs/04.reference/3.github-action.md`'s "Triggering the workflow" section shows it: `push` to
   the default branch
   plus `pull_request` with types
@@ -220,11 +221,11 @@ confirmation:
   labels in `release-me.yaml`, `labels.extra` left out, a
   checkout of the base branch with `fetch-depth: 0`, the action pinned to the release's commit
   SHA with the version as a trailing comment.
-- **Consumers:** each one from step 1 rewired to a signal release-me does produce: one of the
+- Rewire each consumer from step 1 to a signal release-me does produce: one of the
   action's outputs through the table below, a pushed tag matching the component's
   `tag-prefix`, a published GitHub release, or a check against the package registry. The
   action step needs an `id`, `release` below. Outputs are keyed by component name, never by
-  path; `<name>` is the component's key in `release-me.yaml`, `main` for the implicit one,
+  path. `<name>` is the component's key in `release-me.yaml`, `main` for the implicit one,
   and a name with a `-` takes the index form `components)['duxt-ui'].released`.
 
   | release-please-action output | release-me action output |
@@ -237,19 +238,19 @@ confirmation:
   | `sha`, `body`, `html_url`, `upload_url`, `<path>--sha` and the like | `fromJSON(steps.release.outputs.components).<name>.sha`, `.body`, `.html_url`, `.upload_url` |
   | `draft`, `<path>--draft` | `fromJSON(steps.release.outputs.components).<name>.draft` |
   | `name`, `<path>--name` | none: `gh release view <tag> --json name` in the consuming step |
-  | `paths_released` | `steps.release.outputs.tags`, one tag name per released component; with `force-tag-creation: false` a draft's ref exists only after publish |
+  | `paths_released` | `steps.release.outputs.tags`, one tag name per released component. With `force-tag-creation: false` a draft's ref exists only after publish |
   | `pr` | `steps.release.outputs.pr`: `number`, `url`, `branch`, `components` |
   | `prs`, `prs_created` | `steps.release.outputs.prs`, `prs != '[]'` |
   | `id`, `<path>--id` | none: `gh release view <tag> --json databaseId` in the consuming step |
 
-  `pr` is `null` with several release pull requests, where release-please gave the first;
-  read `prs` there. Its JSON is release-me's own shape, not release-please's: a consumer
+  `pr` is `null` with several release pull requests, where release-please gave the first.
+  Read `prs` there. Its JSON is release-me's own shape, not release-please's: a consumer
   reading `headBranchName`, `title` or `labels` off it reads `branch` or asks the API.
-- **Labels:** release-please's labels carry over by name, every one of a comma separated
+- Carry release-please's labels over by name, every one of a comma separated
   `label`, `release-label` and `extra-label`. Each one `release-me.yaml` names and
   `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'` lacks is listed for the human
-  to create; labels are repository settings, and the skill creates none.
-- **Removal:** `release-please-config.json`, `.release-please-manifest.json`, the
+  to create. Labels are repository settings, and the skill creates none.
+- Remove `release-please-config.json`, `.release-please-manifest.json`, the
   release-please workflow steps and every tagging step of the repository's own that step 1
   found, since release-me tags the merge commit itself even with `skip-github-release` on.
   Changelogs stay, since release-me prepends to them. So do the
@@ -268,7 +269,7 @@ mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me next
 mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me changelog
 ```
 
-- `check` passes. It needs the token in the environment; without one locally, report the check
+- `check` passes. It needs the token in the environment. Without one locally, report the check
   as still open instead of calling the migration proven.
 - `next` continues every component from its last release-please tag. A component at its
   initial version without a confirmed restart from step 3 sends the run back to step 3.
@@ -278,7 +279,7 @@ Done when the three outputs are shown to the human.
 
 ## Guardrails
 
-- Hand the change over uncommitted; the human commits and pushes it, ideally with no release
+- Hand the change over uncommitted, and the human commits and pushes it, ideally with no release
   pull request of either tool open.
 - Tags come from release-me, or from the human's explicit choice in step 3.
 - Labels and other repository settings are reported, never changed.
