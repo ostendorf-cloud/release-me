@@ -55,6 +55,7 @@ class FakeTools:
             dist = Path(cwd) / "dist"
             dist.mkdir(exist_ok=True)
             (dist / "release-me_linux_amd64.tar.gz").write_text("a")
+            (dist / "release-me_windows_amd64.zip").write_text("z")
             (dist / "release-me_1.0.0_checksums.txt").write_text("c")
             if "unsigned" not in tag:
                 (dist / "release-me_1.0.0_checksums.txt.sigstore.json").write_text("s")
@@ -126,6 +127,7 @@ class PublishTest(unittest.TestCase):
             [Path(item).name for item in upload[4:-1]],
             [
                 "release-me_linux_amd64.tar.gz",
+                "release-me_windows_amd64.zip",
                 "release-me_1.0.0_checksums.txt",
                 "release-me_1.0.0_checksums.txt.sigstore.json",
             ],
@@ -149,7 +151,12 @@ class PublishTest(unittest.TestCase):
             kept = sorted(path.name for path in (Path(tmp) / "v1.0.0-draft").iterdir())
         self.assertEqual(status, 0)
         self.assertEqual(
-            kept, ["release-me_1.0.0_checksums.txt", "release-me_linux_amd64.tar.gz"]
+            kept,
+            [
+                "release-me_1.0.0_checksums.txt",
+                "release-me_linux_amd64.tar.gz",
+                "release-me_windows_amd64.zip",
+            ],
         )
 
     def test_a_tag_with_a_slash_keeps_its_files_in_one_directory(self) -> None:

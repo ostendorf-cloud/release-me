@@ -155,8 +155,16 @@ tasks:
       - check:python-lint
       - check:renovate-config
       - check:scripts-test
+      - check:smoke
       - check:spelling
       - check:yaml-lint
+
+  check:smoke:
+    desc: Build the binary and run version, check and next on a scratch repository, offline. CI runs it on Linux, macOS and Windows
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/check_smoke.py
 
   check:action-test:
     desc: Tests of the steps of the composite action, offline
@@ -294,7 +302,14 @@ tasks:
   check:go-test:
     desc: Go tests with the race detector, each test run twice, with the coverage of each package
     cmds:
-      - go test -race -count=2 -cover ./...
+      # The timeout is above go's default of 10 minutes, since the CLI tests start git
+      # thousands of times and Windows starts a process slowly.
+      #
+      # COUNT is 2 by default: the second run finds a test that leaves state behind or
+      # depends on the order of runs, which the go-testing skill asks for. The Windows job
+      # sets COUNT=1, since the second run alone takes about 12 minutes there, and the
+      # Linux and macOS jobs already run every test twice.
+      - go test -race -count={{.COUNT | default "2"}} -timeout 40m -cover ./...
 
   check:go-vuln:
     desc: Known vulnerabilities in the module's dependencies and the toolchain

@@ -99,7 +99,7 @@ def build_and_publish(
         env={"GORELEASER_CURRENT_TAG": tag},
     )
     dist = Path(directory) / "dist"
-    archives = sorted(dist.glob("*.tar.gz"))
+    archives = sorted([*dist.glob("*.tar.gz"), *dist.glob("*.zip")])
     checksums = sorted(dist.glob("*checksums.txt"))
     signatures = sorted(dist.glob("*checksums.txt.sigstore.json"))
     if not archives or not checksums:
@@ -160,7 +160,9 @@ def write_attest_output(keep: Path | None, env: Mapping[str, str]) -> None:
     target = env.get("GITHUB_OUTPUT", "")
     if not target or keep is None:
         return
-    present = keep.is_dir() and any(keep.glob("*/*.tar.gz"))
+    present = keep.is_dir() and (
+        any(keep.glob("*/*.tar.gz")) or any(keep.glob("*/*.zip"))
+    )
     with open(target, "a", encoding="utf-8") as output:
         output.write(f"attest={'true' if present else 'false'}\n")
 

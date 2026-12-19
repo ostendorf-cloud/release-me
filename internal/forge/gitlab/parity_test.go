@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
@@ -161,21 +162,24 @@ func TestMoveTagFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			mux := http.NewServeMux()
-			posts := 0
+			var posts atomic.Int32
 			mux.HandleFunc("/api/v4/projects/owner%2Frepo/repository/tags/v0.1.0", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.deleteStatus)
 			})
 			mux.HandleFunc("/api/v4/projects/owner%2Frepo/repository/tags", func(w http.ResponseWriter, _ *http.Request) {
-				posts++
+				posts.Add(1)
 				w.WriteHeader(tc.createStatus)
 			})
 			f, _ := newTestForge(t, mux)
 
-			if err := f.MoveTag(context.Background(), "owner", "repo", "v0.1.0", "deadbeef"); err == nil {
+			err := f.MoveTag(context.Background(), "owner", "repo", "v0.1.0", "deadbeef")
+			if err == nil {
 				t.Fatal("MoveTag() error = nil, want an error")
 			}
-			if posts != tc.wantPosts {
-				t.Fatalf("create calls = %d, want %d", posts, tc.wantPosts)
+			// The error is part of the message: a connection that fails before the
+			// server sees the request leaves no create call and looks like a wrong answer.
+			if got := int(posts.Load()); got != tc.wantPosts {
+				t.Fatalf("create calls = %d, want %d, MoveTag() error = %v", got, tc.wantPosts, err)
 			}
 		})
 	}

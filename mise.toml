@@ -1,5 +1,7 @@
 [tools]
-"github:kirchDev/gitignore-sync" = "0.13.0"
+# gitignore-sync publishes no Windows build. Only a developer's own check:gitignore needs it,
+# and the Windows jobs run the tests and the smoke check only.
+"github:kirchDev/gitignore-sync" = { version = "0.13.0", os = ["linux", "macos"] }
 go = "1.27.5"
 # Signs the release images and the checksums file, keyless, in the release workflows.
 cosign = "3.1.6"

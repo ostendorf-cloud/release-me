@@ -959,13 +959,12 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 			plan.changelogs[i] = c
 			continue
 		}
-		//nolint:gosec // c.path is a changelog path release-me.yaml configures, joined under the tool-created temporary worktree
-		baseline, err := os.ReadFile(filepath.Join(tmp, c.path))
-		if err != nil && !os.IsNotExist(err) {
+		baseline, _, err := readStored(ctx, tmp, c.path)
+		if err != nil {
 			plan.cleanup(ctx)
 			return nil, fmt.Errorf("release-me: read %s: %w", c.path, err)
 		}
-		c.baseline = string(baseline)
+		c.baseline = baseline
 		plan.changelogs[i] = c
 	}
 
@@ -974,13 +973,16 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 		file, version := fu.file, fu.version
 		content, seen := plan.desiredFiles[file.Path]
 		if !seen {
-			//nolint:gosec // file.Path is a files entry release-me.yaml configures, joined under the tool-created temporary worktree
-			raw, err := os.ReadFile(filepath.Join(tmp, file.Path))
+			stored, exists, err := readStored(ctx, tmp, file.Path)
 			if err != nil {
 				plan.cleanup(ctx)
 				return nil, fmt.Errorf("release-me: read %s: %w", file.Path, err)
 			}
-			content = string(raw)
+			if !exists {
+				plan.cleanup(ctx)
+				return nil, fmt.Errorf("release-me: read %s: file does not exist", file.Path)
+			}
+			content = stored
 		}
 		if fu.apply != nil {
 			newContent, err := fu.apply(content)
@@ -1009,6 +1011,37 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 
 	plan.changed = !sameAsReleaseBranch(ctx, tmp, plan.changelogs, plan.desiredFiles, branch)
 	return plan, nil
+}
+
+// readStored returns the bytes the repository stores for path at HEAD of the
+// worktree tmp, after following symlinks as releaseFileTarget does. It reads
+// the blob, never the checked out file: core.autocrlf, core.eol and an eol
+// attribute change the file on disk, and the release commit must carry what the
+// repository stores plus release-me's own edit. exists is false for a path
+// HEAD does not track.
+func readStored(ctx context.Context, tmp, path string) (content string, exists bool, err error) {
+	target, err := releaseFileTarget(ctx, tmp, path)
+	if err != nil {
+		return "", false, err
+	}
+	content, exists = gitShowFile(ctx, tmp, "HEAD", target)
+	return content, exists, nil
+}
+
+// isCRLF reports whether text holds a CRLF and no bare LF.
+func isCRLF(text string) bool {
+	return strings.Contains(text, "\r\n") && !strings.Contains(strings.ReplaceAll(text, "\r\n", ""), "\n")
+}
+
+// prependSection puts section on top of a changelog the way changelog.Prepend
+// does, and keeps the line endings of the changelog: a changelog stored with
+// CRLF gets a CRLF section, and the rest of it stays byte for byte.
+func prependSection(baseline, section string) string {
+	if !isCRLF(baseline) {
+		return changelog.Prepend(baseline, section)
+	}
+	prepended := changelog.Prepend(strings.ReplaceAll(baseline, "\r\n", "\n"), section)
+	return strings.ReplaceAll(prepended, "\n", "\r\n")
 }
 
 // sameAsReleaseBranch reports whether every changelogs entry, at its own
@@ -1047,6 +1080,8 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 		if !ok {
 			return false
 		}
+		// A changelog stored with CRLF reads like one with LF.
+		changelogContent = strings.ReplaceAll(changelogContent, "\r\n", "\n")
 		existing, ok := changelog.ParseHeading(changelogContent)
 		switch {
 		case !ok && headingReadsBack(c.version, c.compareURL):
@@ -1142,7 +1177,7 @@ func (p *releasePlan) write(
 			continue
 		}
 		section := changelog.RenderHeading(c.version, date, c.compareURL, cfg.ChangelogStyle.DateFormat) + "\n\n" + c.entriesBody + "\n"
-		set(c.path, changelog.Prepend(c.baseline, section))
+		set(c.path, prependSection(c.baseline, section))
 	}
 	paths := make([]string, 0, len(p.desiredFiles))
 	for path := range p.desiredFiles {
