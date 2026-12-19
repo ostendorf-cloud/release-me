@@ -7,6 +7,10 @@ vars:
   ENGINE: '{{.ENGINE | default "docker"}}'
   # The Compose command of the GitLab integration test. Override it from the environment, for example COMPOSE="docker compose".
   COMPOSE: '{{.COMPOSE | default "podman compose"}}'
+  # Written into the labels of the site images that the tasks build.
+  VERSION: '{{.VERSION | default "dev"}}'
+  REVISION:
+    sh: git rev-parse --short=12 HEAD 2>/dev/null || echo unknown
 
 tasks:
   test:gitlab:
@@ -55,6 +59,56 @@ tasks:
         '^https://github\.com/{{.REPOSITORY}}/\.github/workflows/publish\.yaml@refs/tags/.+$'
         --certificate-oidc-issuer https://token.actions.githubusercontent.com
         "{{.IMAGE}}@{{.DIGEST}}"
+
+  install:helm-unittest:
+    desc: Install the helm-unittest plugin at a pinned version into .task/helm-plugins, after a checksum check
+    run: once
+    env:
+      HELM_PLUGINS: "{{.ROOT_DIR}}/.task/helm-plugins"
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/install_helm_plugin.py
+
+  image:
+    desc: Build the docs image and the landing image on the static-server base image
+    cmds:
+      - task: image:docs
+      - task: image:landing
+
+  image:docs:
+    desc: Build the docs image as localhost/release-me-docs:dev
+    cmds:
+      - >-
+        {{.ENGINE}} build --file build/docs/Containerfile --build-arg VERSION={{.VERSION}}
+        --build-arg REVISION={{.REVISION}} --tag localhost/release-me-docs:dev .
+
+  image:landing:
+    desc: Build the landing image as localhost/release-me-landing:dev
+    cmds:
+      - >-
+        {{.ENGINE}} build --file build/landing/Containerfile --build-arg VERSION={{.VERSION}}
+        --build-arg REVISION={{.REVISION}} --tag localhost/release-me-landing:dev .
+
+  release:site-image:
+    desc: >-
+      Build one site image (docs or landing) for amd64 and arm64. With PUBLISH=true push it with SBOM
+      and provenance and sign it. Needs RELEASE_TAG and REPO_OWNER
+    vars:
+      NAME: '{{.NAME | default "landing"}}'
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py {{if eq .PUBLISH "true"}}--publish {{end}}image {{.NAME}}
+
+  release:chart:
+    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py {{if eq .PUBLISH "true"}}--publish {{end}}chart
 
   run:
     desc: Run the CLI from source, arguments after --
@@ -137,6 +191,12 @@ tasks:
     deps:
       - check:action-test
       - check:actions-lint
+      - check:chart-docs
+      - check:chart-install
+      - check:chart-kubeconform
+      - check:chart-lint
+      - check:chart-unittest
+      - check:chart-values
       - check:commit-signatures
       - check:commit-signoff
       - check:commit-subjects
@@ -156,6 +216,7 @@ tasks:
       - check:gitignore
       - check:gitleaks
       - check:goreleaser
+      - check:image
       - check:image-build
       - check:image-run
       - check:landing-build
@@ -228,7 +289,70 @@ tasks:
   check:dockerfile-lint:
     desc: Containerfile lint
     cmds:
-      - hadolint build/release-me/Containerfile
+      - hadolint build/release-me/Containerfile build/docs/Containerfile build/landing/Containerfile
+
+  check:chart-docs:
+    desc: Fails when the README of the chart is not the one helm-docs writes
+    vars:
+      TMP:
+        sh: mktemp -d
+    cmds:
+      - defer: rm -rf "{{.TMP}}"
+      - helm-docs --chart-search-root charts --log-level error --dry-run > "{{.TMP}}/README.md"
+      - git diff --no-index --exit-code -- charts/release-me/README.md "{{.TMP}}/README.md"
+
+  check:chart-install:
+    desc: >-
+      Installs the chart into a throwaway kind cluster with the images built from this tree, in both
+      layouts, runs helm test and requests the pages of both sites. Needs a container engine and
+      starts its own cluster
+    cmds:
+      - python scripts/check_chart_install.py --engine {{.ENGINE}}
+
+  check:chart-kubeconform:
+    desc: >-
+      The rendered chart is valid Kubernetes, with the minimal values, with a host for each site,
+      with one host and paths and with the hardening off
+    vars:
+      # yamllint disable-line rule:line-length
+      SCHEMAS: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/3b743852b824013b4c6f16fbe7668882adb3e9af/{{`{{.Group}}`}}/{{`{{.ResourceKind}}`}}_{{`{{.ResourceAPIVersion}}`}}.json"
+    cmds:
+      - for: [minimal-values.yaml, hosts-values.yaml, one-host-values.yaml, hardening-off-values.yaml]
+        cmd: >-
+          helm template site charts/release-me --values charts/release-me/ci/{{.ITEM}} |
+          kubeconform -strict -summary -kubernetes-version 1.33.0
+          -schema-location default -schema-location "{{.SCHEMAS}}" -
+
+  check:chart-lint:
+    desc: Lint of the chart with every values file in ci/
+    cmds:
+      - >-
+        ct lint --charts charts/release-me --check-version-increment=false
+        --validate-maintainers=false --validate-chart-schema=false --validate-yaml=false
+
+  check:chart-unittest:
+    desc: Unit tests of the chart templates
+    deps: [install:helm-unittest]
+    env:
+      HELM_PLUGINS: "{{.ROOT_DIR}}/.task/helm-plugins"
+    cmds:
+      - helm unittest charts/release-me
+
+  check:chart-values:
+    desc: The reference of the chart values in the docs, in both languages, and the schema name the keys, types and defaults of values.yaml
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/check_chart_docs.py check
+
+  check:image:
+    desc: >-
+      Builds the docs image and the landing image, and runs them read-only, without capabilities and
+      without network, then with a published port. Needs a container engine
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/check_site_images.py --engine {{.ENGINE}}
 
   check:gitignore:
     desc: Fails when .gitignore is out of sync with the stacks of its managed region
