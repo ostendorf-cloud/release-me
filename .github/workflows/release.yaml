@@ -19,6 +19,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The tags this run released, empty when it released nothing. The homebrew
+    # job below reads them.
+    outputs:
+      tags: ${{ steps.release-me.outputs.tags }}
     # The app token does the work. The token of the workflow only asks for the
     # OIDC token that cosign signs the checksums with and that the provenance
     # attestation of the archives uses, and stores the attestation.
@@ -102,6 +106,61 @@ jobs:
             ${{ runner.temp }}/release-assets/*/*.tar.gz
             ${{ runner.temp }}/release-assets/*/*.zip
             ${{ runner.temp }}/release-assets/*/*_checksums.txt
+
+  # The Homebrew formula in the tap ostendorf-cloud/homebrew-tap, written from
+  # the checksums file of the release, which is public by now. A failure here
+  # leaves the release as it is, and the next release writes the formula again:
+  # continue-on-error keeps the run green, and nothing depends on this job.
+  # A pre-release has a "-" in its tag and gets no formula.
+  homebrew:
+    needs: release
+    if: needs.release.outputs.tags != '' && !contains(needs.release.outputs.tags, '-')
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Mint a token for the tap
+        id: tap-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
+          owner: ostendorf-cloud
+          repositories: homebrew-tap
+          permission-contents: write
+
+      # The script of the tap, at a pinned commit. The tap renders the formula, so this
+      # repository carries no template. Move the pin to the newest commit of the tap that
+      # changed scripts/render_formula.py.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ostendorf-cloud/homebrew-tap
+          ref: 812220b6bea3ac9174261f253b2ff35e6e0b936c
+          path: tap-script
+          persist-credentials: false
+
+      # The script reads the token from GH_TOKEN and writes the formula to the
+      # tap's main branch through the GitHub Contents API. GitHub signs that commit.
+      - name: Publish the formula
+        env:
+          TAGS: ${{ needs.release.outputs.tags }}
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+        run: |
+          # This repository releases one component, so there is one tag.
+          tag="$(printf '%s\n' "${TAGS}" | head -n 1)"
+          version="${tag#v}"
+          python3 tap-script/scripts/render_formula.py publish \
+            --signoff "release bot <release@ostendorf.cloud>" \
+            --repository "${GITHUB_REPOSITORY}" --tag "${tag}" --version "${version}" \
+            --checksums-name "release-me_${version}_checksums.txt" \
+            --name release-me --binary release-me --test-command "release-me version" \
+            --description "Release pull requests, tags and releases from conventional commits" \
+            --homepage "https://github.com/${GITHUB_REPOSITORY}" --license Apache-2.0 \
+            --depends-on git \
+            --darwin-arm64 "*_darwin_arm64.tar.gz" --darwin-amd64 "*_darwin_amd64.tar.gz" \
+            --linux-arm64 "*_linux_arm64.tar.gz" --linux-amd64 "*_linux_amd64.tar.gz"
 
   comment:
     runs-on: ubuntu-latest
