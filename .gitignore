@@ -105,6 +105,8 @@ mise.*.local.lock
 # Build output of the CLI and of goreleaser. The Go stack covers coverage.out through *.out.
 bin/
 dist/
+# Work area of the tasks, with the helm-unittest plugin.
+.task/
 
 # Local state of agent sessions that no stack covers.
 .worktrees/

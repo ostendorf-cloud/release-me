@@ -1,0 +1,109 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- range $component := list "landing" "docs" }}
+{{- $values := index $.Values $component }}
+{{- if $values.enabled }}
+{{- $ctx := dict "root" $ "component" $component }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "release-me.componentName" $ctx }}
+  labels:
+    {{- include "release-me.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "release-me.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      {{- with $values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "release-me.labels" $ctx | nindent 8 }}
+        {{- with $values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "release-me.componentName" $ctx }}
+      automountServiceAccountToken: false
+      {{- with include "release-me.podSecurityContext" $values }}
+      securityContext:
+        {{- . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ include "release-me.image" (dict "root" $ "values" $values) | quote }}
+          imagePullPolicy: {{ $values.imagePullPolicy }}
+          {{- with include "release-me.securityContext" $values }}
+          securityContext:
+            {{- . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+            {{- if $values.metricsEnabled }}
+            - name: metrics
+              containerPort: 9091
+              protocol: TCP
+            {{- end }}
+          env:
+            {{- include "release-me.containerEnv" (dict "root" $ "component" $component "values" $values) | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              {{- if $values.tlsSecretName }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              {{- if $values.tlsSecretName }}
+              scheme: HTTPS
+              {{- end }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- with $values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if $values.tlsSecretName }}
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          {{- end }}
+      {{- if $values.tlsSecretName }}
+      volumes:
+        - name: tls
+          secret:
+            secretName: {{ $values.tlsSecretName }}
+            defaultMode: 0440
+      {{- end }}
+      {{- with $values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

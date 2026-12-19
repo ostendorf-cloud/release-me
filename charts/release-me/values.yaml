@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: Apache-2.0
+# The comments are the source of the helm-docs table, one line for each value.
+# yamllint disable rule:line-length
+# -- Override of the chart name.
+nameOverride: ""
+# -- Override of the base name of the resources.
+fullnameOverride: ""
+# -- Secrets for pulling the images, as a list of `{name: secret}`.
+imagePullSecrets: []
+# -- Type of the Services of the sites.
+serviceType: ClusterIP
+
+testImage:
+  # -- Repository of the image of `helm test`, a small image with `curl`. Each test pod requests the Service of its component with it.
+  repository: curlimages/curl
+  # -- Tag of the test image.
+  tag: "8.24.0"
+  # -- Digest of the test image. The default pins the tag. Renovate keeps all three values current.
+  digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+
+# -- Address of the imprint, hosted by you. The landing page links it in its footer. Empty means no link.
+imprintUrl: ""
+# -- Address of the privacy policy, hosted by you. Empty means no link.
+privacyUrl: ""
+
+# -- Create Ingresses for the components that have a host.
+ingressEnabled: false
+# -- Ingress class name. Empty means the default class of the cluster.
+ingressClassName: ""
+# -- Annotations of every Ingress.
+ingressAnnotations: {}
+# -- Create HTTPRoutes of the Gateway API for the components that have a host.
+httpRouteEnabled: false
+# -- Parent references of the HTTPRoutes, as a list of `{name, namespace, sectionName}`.
+httpRouteParentRefs: []
+
+# -- Create a NetworkPolicy for each component.
+networkPolicyEnabled: false
+# -- `from` entries for the site port. Empty allows every source.
+networkPolicyIngressFrom: []
+# -- `from` entries for the metrics port. Empty creates no rule for the port, so no source may reach it.
+networkPolicyMetricsFrom: []
+
+landing:
+  # -- Deploy the landing page.
+  enabled: true
+  # -- Number of pods.
+  replicaCount: 1
+  # -- Image repository.
+  imageRepository: "ghcr.io/ostendorf-cloud/release-me-landing"
+  # -- Image tag. Empty means the `appVersion` of the chart.
+  imageTag: ""
+  # -- Image digest, for example `sha256:...`. It wins over the tag.
+  imageDigest: ""
+  # -- Image pull policy.
+  imagePullPolicy: IfNotPresent
+  # -- Public address of the site with its path, without a trailing slash, for example `https://example.com/docs`. Canonical links, the sitemap and `robots.txt` carry it. Empty builds it from `ingressHost`, `ingressPath` and `ingressTlsSecret`, and without a host the image keeps its default.
+  publicUrl: ""
+  # -- Host of the Ingress and the HTTPRoute. Empty means the component has no route.
+  ingressHost: ""
+  # -- Path prefix of the component on its host. Empty means the root of the host. The path must also be the path in `publicUrl`.
+  ingressPath: ""
+  # -- Name of the TLS Secret of the Ingress. A Secret of the type `kubernetes.io/tls`.
+  ingressTlsSecret: ""
+  # -- Extra annotations of the Ingress of this component.
+  ingressAnnotations: {}
+  # -- Name of a TLS Secret that the pod mounts, so the server itself speaks TLS 1.3. Empty means plain HTTP, for a proxy in front.
+  tlsSecretName: ""
+  # -- Name in the certificate of `tlsSecretName`, for `helm test`. The test pod requests the Service by its own name and checks the certificate against this name. Empty means `ingressHost`, and without a host the name of the Service.
+  tlsServerName: ""
+  # -- A proxy ends TLS in front of the server. The server then sends `Strict-Transport-Security`.
+  behindTlsProxy: false
+  # -- Turn on the Prometheus endpoint of the server, with a Service of its own. The server binds the port to all addresses of the pod, because the Service reaches it through the pod address. It has no sign-in: with `networkPolicyEnabled` only the sources in `networkPolicyMetricsFrom` may reach it, and without a network policy keep the Service off the public network.
+  metricsEnabled: false
+  # -- Log level: `debug`, `info`, `warn` or `error`.
+  logLevel: info
+  # -- Show the links to the documentation on the page.
+  showDocsLink: true
+  # -- Address of the documentation, for those links. Empty means the address of the enabled `docs` component, and no link when that is off.
+  docsUrl: ""
+  # -- Address of the source repository. Empty removes the link.
+  repositoryUrl: "https://github.com/ostendorf-cloud/release-me"
+  # -- Resources of the container. Empty means none are set. For example `{requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}`.
+  resources: {}
+  # -- Extra environment variables of the container, as a list of Kubernetes `env` entries. A name that the chart sets itself, any `STATIC_SERVER_` name except `STATIC_SERVER_VAR_*`, and `GODEBUG` fail the install. Use the values of the chart for these settings.
+  extraEnv: []
+  # -- Annotations of the pod.
+  podAnnotations: {}
+  # -- Labels of the pod.
+  podLabels: {}
+  # -- Container hardening: user 65532 that is not root, read-only root file system, no capabilities, no privilege escalation and seccomp `RuntimeDefault`. Turn it off only when your platform needs other settings, for example a user that it assigns. With it off the chart sets no security context of its own and `podSecurityContext` and `securityContext` apply. With it on they must be empty, and the schema rejects any other value.
+  hardeningEnabled: true
+  # -- Security context of the pod. It applies only when `hardeningEnabled` is `false`.
+  podSecurityContext: {}
+  # -- Security context of the container. It applies only when `hardeningEnabled` is `false`.
+  securityContext: {}
+  # -- Node selector.
+  nodeSelector: {}
+  # -- Tolerations.
+  tolerations: []
+  # -- Affinity.
+  affinity: {}
+
+docs:
+  # -- Deploy the documentation.
+  enabled: true
+  # -- Number of pods.
+  replicaCount: 1
+  # -- Image repository.
+  imageRepository: "ghcr.io/ostendorf-cloud/release-me-docs"
+  # -- Image tag. Empty means the `appVersion` of the chart.
+  imageTag: ""
+  # -- Image digest, for example `sha256:...`. It wins over the tag.
+  imageDigest: ""
+  # -- Image pull policy.
+  imagePullPolicy: IfNotPresent
+  # -- Public address of the site with its path, without a trailing slash, for example `https://example.com/docs`. Canonical links, the sitemap and `robots.txt` carry it. Empty builds it from `ingressHost`, `ingressPath` and `ingressTlsSecret`, and without a host the image keeps its default.
+  publicUrl: ""
+  # -- Host of the Ingress and the HTTPRoute. Empty means the component has no route.
+  ingressHost: ""
+  # -- Path prefix of the component on its host. Empty means the root of the host. The path must also be the path in `publicUrl`.
+  ingressPath: ""
+  # -- Name of the TLS Secret of the Ingress. A Secret of the type `kubernetes.io/tls`.
+  ingressTlsSecret: ""
+  # -- Extra annotations of the Ingress of this component.
+  ingressAnnotations: {}
+  # -- Name of a TLS Secret that the pod mounts, so the server itself speaks TLS 1.3. Empty means plain HTTP, for a proxy in front.
+  tlsSecretName: ""
+  # -- Name in the certificate of `tlsSecretName`, for `helm test`. The test pod requests the Service by its own name and checks the certificate against this name. Empty means `ingressHost`, and without a host the name of the Service.
+  tlsServerName: ""
+  # -- A proxy ends TLS in front of the server. The server then sends `Strict-Transport-Security`.
+  behindTlsProxy: false
+  # -- Turn on the Prometheus endpoint of the server, with a Service of its own. The server binds the port to all addresses of the pod, because the Service reaches it through the pod address. It has no sign-in: with `networkPolicyEnabled` only the sources in `networkPolicyMetricsFrom` may reach it, and without a network policy keep the Service off the public network.
+  metricsEnabled: false
+  # -- Log level: `debug`, `info`, `warn` or `error`.
+  logLevel: info
+  # -- Resources of the container. Empty means none are set. For example `{requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}`.
+  resources: {}
+  # -- Extra environment variables of the container, as a list of Kubernetes `env` entries. A name that the chart sets itself, such as `STATIC_SERVER_PUBLIC_URL`, fails the install. The security context of the pod and of the container is fixed: read-only root file system, user 65532, no capabilities, no privilege escalation and seccomp `RuntimeDefault`.
+  extraEnv: []
+  # -- Annotations of the pod.
+  podAnnotations: {}
+  # -- Labels of the pod.
+  podLabels: {}
+  # -- Container hardening: user 65532 that is not root, read-only root file system, no capabilities, no privilege escalation and seccomp `RuntimeDefault`. Turn it off only when your platform needs other settings, for example a user that it assigns. With it off the chart sets no security context of its own and `podSecurityContext` and `securityContext` apply. With it on they must be empty, and the schema rejects any other value.
+  hardeningEnabled: true
+  # -- Security context of the pod. It applies only when `hardeningEnabled` is `false`.
+  podSecurityContext: {}
+  # -- Security context of the container. It applies only when `hardeningEnabled` is `false`.
+  securityContext: {}
+  # -- Node selector.
+  nodeSelector: {}
+  # -- Tolerations.
+  tolerations: []
+  # -- Affinity.
+  affinity: {}

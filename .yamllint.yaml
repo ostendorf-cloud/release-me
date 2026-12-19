@@ -8,6 +8,9 @@ ignore:
   - apps/docs/.nuxt/
   - apps/docs/dist/
   - pnpm-lock.yaml
+  - .task/
+  # Helm templates are no YAML before the chart renders them.
+  - charts/release-me/templates/
 
 rules:
   line-length:

@@ -1,0 +1,25 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- /* The metrics port has a Service of its own, so an operator who publishes the HTTP Service never publishes the metrics. */}}
+{{- range $component := list "landing" "docs" }}
+{{- $values := index $.Values $component }}
+{{- if and $values.enabled $values.metricsEnabled }}
+{{- $ctx := dict "root" $ "component" $component }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "release-me.componentName" (dict "root" $ "component" (printf "%s-metrics" $component)) }}
+  labels:
+    {{- include "release-me.labels" $ctx | nindent 4 }}
+    release-me-role: metrics
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "release-me.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 9091
+      targetPort: metrics
+      protocol: TCP
+{{- end }}
+{{- end }}

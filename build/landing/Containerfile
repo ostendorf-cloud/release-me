@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# The base image is static-server, pinned by tag and digest. The digest is the one of the
+# multi-platform index. A check or a release build can pass another base with --build-arg BASE.
+ARG BASE=ghcr.io/ostendorf-cloud/static-server:0.1.0@sha256:606313dfea246a880ee8e49506c37588be99e5d532eefcf8e0e25fa91e1d081a
+
+# The Node and pnpm versions match mise.toml.
+# The site does not depend on the architecture, so this stage runs on the build platform only.
+# Run per target platform, the arm64 build ran under QEMU and the prerender timed out. Only the
+# final stage is built per platform.
+# hadolint ignore=DL3029
+FROM --platform=$BUILDPLATFORM node:26.15.0-alpine3.25@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS site
+
+RUN npm install --global pnpm@12.29.0
+
+WORKDIR /src
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/landing/package.json apps/landing/package.json
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @release-me/landing...
+
+COPY apps/landing ./apps/landing
+# The site is built once. Every address and the base path are placeholders, which static-server
+# writes into the files when the container starts (STATIC_SERVER_PUBLIC_URL and the variables of
+# build/landing/static-server.yaml).
+ENV LANDING_SITE_URL=https://__ss_origin__.invalid/__ss_base__ \
+    DOCS_SITE_URL=https://__ss_docs_url__.invalid \
+    REPOSITORY_URL=https://__ss_repository_url__.invalid \
+    IMPRINT_URL=https://__ss_imprint_url__.invalid \
+    PRIVACY_URL=https://__ss_privacy_url__.invalid \
+    DOCS_SITEMAP=https://__ss_docs_sitemap__.invalid \
+    LANDING_BASE=/__ss_base__ \
+    NUXT_APP_BASE_URL=/__ss_base__/
+# The result is in apps/landing/.output/public.
+# A module that logs an error line fails the build, as the exit code does not show it.
+RUN pnpm --filter @release-me/landing exec nuxt generate > /tmp/generate.log 2>&1; status=$?; \
+    cat /tmp/generate.log; \
+    test "$status" -eq 0 && ! grep -Eq '^(\[[^]]+\])?[[:space:]]*ERROR' /tmp/generate.log
+
+FROM ${BASE}
+
+ARG VERSION=dev
+ARG REVISION=unknown
+
+LABEL org.opencontainers.image.title="release-me landing page" \
+      org.opencontainers.image.description="The landing page of release-me, served by static-server" \
+      org.opencontainers.image.source="https://github.com/ostendorf-cloud/release-me" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+COPY --from=site /src/apps/landing/.output/public /public
+COPY build/landing/static-server.yaml /static-server.yaml
+
+# Set STATIC_SERVER_PUBLIC_URL and STATIC_SERVER_VAR_DOCS_URL when you start the container. A link
+# whose variable is empty is removed from the page. The source link has the public repository as
+# its default: set STATIC_SERVER_VAR_REPOSITORY_URL to an empty value to remove it.
+ENV STATIC_SERVER_VAR_REPOSITORY_URL=https://github.com/ostendorf-cloud/release-me
+
+# Fail the build when the manifest or a file is wrong, or when the site ships a source map.
+RUN ["/static-server", "check", "--deny-source-maps"]
