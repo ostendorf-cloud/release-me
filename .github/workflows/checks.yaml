@@ -187,19 +187,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
-  # The ruleset of this repository still requires the name dco. This job only reports the
-  # result of commit-signoff. Remove it with the ruleset change.
-  dco:
-    needs: [commit-signoff]
-    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: test "$RESULT" = success
-        env:
-          RESULT: ${{ needs.commit-signoff.result }}
-
   dockerfile-lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
