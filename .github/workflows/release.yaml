@@ -16,19 +16,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Tags and drafts the release. The assets, the site images and the chart are
+  # built by the jobs below, and the publish job makes the release public only
+  # when every one of them passed. The app token does the work, so the token of
+  # the workflow needs no permission here.
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # The tags this run released, empty when it released nothing. The homebrew
-    # job below reads them.
+    timeout-minutes: 15
+    # The tags this run released, empty when it released nothing, and the first
+    # of them. This repository releases one component, so there is one tag.
     outputs:
       tags: ${{ steps.release-me.outputs.tags }}
-    # The app token does the work. The token of the workflow only asks for the
-    # OIDC token that cosign signs the checksums with and that the provenance
-    # attestation of the archives uses, and stores the attestation.
-    permissions:
-      id-token: write
-      attestations: write
+      tag: ${{ steps.first-tag.outputs.tag }}
+    permissions: {}
     # The label list is release-me.yaml's defaults, spelled out: the condition
     # cannot read the configuration.
     if: >-
@@ -68,35 +68,66 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           version: "0.7.0"
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-        if: steps.release-me.outputs.tags != ''
+      - name: Name the first tag
+        id: first-tag
+        env:
+          TAGS: ${{ steps.release-me.outputs.tags }}
+        run: printf 'tag=%s\n' "$(printf '%s\n' "${TAGS}" | head -n 1)" >> "${GITHUB_OUTPUT}"
 
-      # release-me.yaml sets github-release-draft-until-assets-attach: true, so this
-      # repository's own release is a draft, and publishing it is on this
-      # same job: a draft fires no "release" webhook at all, so a second,
-      # webhook-triggered workflow would never run. A repository that
-      # leaves the key off instead publishes immediately and attaches
-      # assets the old way, through publish.yaml's own webhook-triggered
-      # job. See docs/04.reference/1.configuration.md#github-release-draft-until-assets-attach.
-      - name: Build, attach and publish the assets for every tag just released
-        if: steps.release-me.outputs.tags != ''
+  # release-me.yaml sets github-release-draft-until-assets-attach: true, so this
+  # repository's own release is a draft, and every job that attaches to it or
+  # publishes it is in this same workflow run: a draft fires no "release"
+  # webhook at all, so a second, webhook-triggered workflow would never run. A
+  # repository that leaves the key off instead publishes immediately and
+  # attaches assets the old way, through publish.yaml's own webhook-triggered
+  # job. See docs/04.reference/1.configuration.md#github-release-draft-until-assets-attach.
+  #
+  # The archives, built and attached to the draft. goreleaser signs the
+  # checksums file keyless with cosign, and the workflow token asks for the OIDC
+  # token that cosign and the provenance attestation use.
+  assets:
+    needs: release
+    if: needs.release.outputs.tags != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Mint a release app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          # A label event checks out the base branch, never the merge ref.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+
+      - name: Build the assets and attach them to the draft of every tag just released
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-          TAGS: ${{ steps.release-me.outputs.tags }}
-          # goreleaser signs the checksums file keyless with cosign. The script
-          # keeps the archives and the checksums file here for the attestation.
+          TAGS: ${{ needs.release.outputs.tags }}
+          # The script keeps the archives and the checksums file here for the attestation.
           ATTEST_DIR: ${{ runner.temp }}/release-assets
         id: assets
-        run: python3 scripts/publish_release_assets.py
+        run: python3 scripts/publish_release_assets.py attach
 
       # The provenance of the archives and the checksums file, made from the
       # files the script attached. The action fails when no file matches, which
-      # is the case when every tag was already published, and this step runs
-      # after the release is public, where a rerun cannot repair a failure. The
-      # script says whether files are left, and a failure of the step itself
-      # leaves the release as it is. Such a release lacks the attestation of its
-      # archives. docs/02.guides/6.verify-a-release.md says so.
+      # is the case when every tag was already published. The script says
+      # whether files are left. This step runs before the release is public, but
+      # a failure of the step itself leaves the release as it is, so it must not
+      # block the release. Such a release lacks the attestation of its archives.
+      # docs/02.guides/6.verify-a-release.md says so.
       - name: Attest the provenance of the release archives
         if: steps.assets.outputs.attest == 'true'
         continue-on-error: true
@@ -107,13 +138,115 @@ jobs:
             ${{ runner.temp }}/release-assets/*/*.zip
             ${{ runner.temp }}/release-assets/*/*_checksums.txt
 
+  # The site images are built here without a push and without a signature, as a
+  # gate: a build that fails stops the publication. publish.yaml builds them
+  # again after the release is public, pushes and signs them. The checkout of
+  # the tag has the build recipe that publish.yaml builds with later, so it
+  # needs no second checkout of the commit of the run.
+  site-landing-build:
+    needs: release
+    if: needs.release.outputs.tags != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python task
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - run: task release:site-image NAME=landing
+
+  site-docs-build:
+    needs: release
+    if: needs.release.outputs.tags != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python task
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - run: task release:site-image NAME=docs
+
+  # The chart is packaged here without a push, after Chart.yaml is checked for
+  # the version of the tag. publish.yaml pushes and signs it after the release
+  # is public.
+  chart-build:
+    needs: release
+    if: needs.release.outputs.tags != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python task helm
+      - run: task release:verify
+      - run: task release:chart
+
+  # The only job that makes the release public. When a gate fails, the release
+  # stays a draft. "Re-run failed jobs" of this run keeps the outputs of the
+  # release job and publishes once the failed gate passes.
+  publish:
+    needs: [release, assets, site-landing-build, site-docs-build, chart-build]
+    if: needs.release.outputs.tags != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Mint a release app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
+
+      # The script only, no history and no credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
+
+      - name: Publish the release of every tag just released
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAGS: ${{ needs.release.outputs.tags }}
+        run: python3 scripts/publish_release_assets.py publish
+
   # The Homebrew formula in the tap ostendorf-cloud/homebrew-tap, written from
   # the checksums file of the release, which is public by now. A failure here
   # leaves the release as it is, and the next release writes the formula again:
   # continue-on-error keeps the run green, and nothing depends on this job.
   # A pre-release has a "-" in its tag and gets no formula.
   homebrew:
-    needs: release
+    needs: [release, publish]
     if: needs.release.outputs.tags != '' && !contains(needs.release.outputs.tags, '-')
     continue-on-error: true
     runs-on: ubuntu-latest

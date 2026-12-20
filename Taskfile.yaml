@@ -90,7 +90,9 @@ tasks:
         --build-arg REVISION={{.REVISION}} --tag localhost/release-me-landing:dev .
 
   release:verify:
-    desc: Check that Chart.yaml has the version of RELEASE_TAG in version and appVersion. Runs before the site jobs push anything
+    desc: >-
+      Check that Chart.yaml has the version of RELEASE_TAG in version and appVersion. Runs before the
+      site jobs push anything and before release.yaml publishes the release
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:

@@ -75,16 +75,21 @@ class FakeTools:
         return [" ".join(call[:3]) for call in self.calls]
 
 
-def run_script(tags: str, keep: Path | None = None) -> tuple[int, str, str, FakeTools]:
+def run_script(
+    tags: str, keep: Path | None = None, step: str = "attach"
+) -> tuple[int, str, str, FakeTools]:
     tools = FakeTools()
     out, err = io.StringIO(), io.StringIO()
     original = publish.run
     publish.run = tools  # type: ignore[assignment]
-    # publish_all takes its runner as a default argument, so call it with the fake.
+    # The steps take their runner as a default argument, so call them with the fake.
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
-                publish.publish_all(tags, tools, keep)
+                if step == "attach":
+                    publish.attach_all(tags, tools, keep)
+                else:
+                    publish.publish_all(tags, tools)
                 status = 0
             except publish.PublishError as error:
                 print(str(error), file=sys.stderr)
@@ -105,7 +110,7 @@ class PublishTest(unittest.TestCase):
                 self.assertEqual(tools.calls, [])
                 self.assertIn("nothing released", out)
 
-    def test_a_draft_release_is_built_attached_and_published(self) -> None:
+    def test_a_draft_release_is_built_and_attached_and_stays_a_draft(self) -> None:
         status, _, _, tools = run_script("v1.0.0-draft")
         self.assertEqual(status, 0)
         self.assertEqual(
@@ -116,7 +121,6 @@ class PublishTest(unittest.TestCase):
                 "git worktree add",
                 "goreleaser release --clean",
                 "gh release upload",
-                "gh release edit",
                 "git worktree remove",
             ],
         )
@@ -133,10 +137,8 @@ class PublishTest(unittest.TestCase):
             ],
         )
         self.assertEqual(upload[-1], "--clobber")
-        self.assertIn(
-            "--draft=false",
-            next(c for c in tools.calls if c[:3] == ["gh", "release", "edit"]),
-        )
+        self.assertNotIn("gh release edit", tools.names())
+        self.assertFalse(any("--draft=false" in call for call in tools.calls))
 
     def test_a_release_without_a_signature_is_not_attached_or_published(self) -> None:
         status, _, err, tools = run_script("v1.0.0-draft-unsigned")
@@ -225,12 +227,64 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(len(tools.worktrees), 1)
 
-    def test_main_reads_tags_from_the_environment(self) -> None:
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            self.assertEqual(publish.main(["extra"], {}), 2)
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(publish.main([], {"TAGS": ""}), 0)
+
+class PublishStepTest(unittest.TestCase):
+    def test_a_draft_release_is_published(self) -> None:
+        status, _, _, tools = run_script("v1.0.0-draft", step="publish")
+        self.assertEqual(status, 0)
+        self.assertEqual(tools.names(), ["gh release view", "gh release edit"])
+        self.assertEqual(
+            tools.calls[1], ["gh", "release", "edit", "v1.0.0-draft", "--draft=false"]
+        )
+
+    def test_an_already_published_release_is_not_touched(self) -> None:
+        status, out, _, tools = run_script("v1.0.0-published", step="publish")
+        self.assertEqual(status, 0)
+        self.assertEqual(tools.names(), ["gh release view"])
+        self.assertIn("already published", out)
+
+    def test_every_tag_of_a_multi_line_tags_is_published(self) -> None:
+        status, _, _, tools = run_script(
+            "v1.0.0-draft\nv2.0.0-published\nv3.0.0-draft\n", step="publish"
+        )
+        self.assertEqual(status, 0)
+        edited = [
+            call[3] for call in tools.calls if call[:3] == ["gh", "release", "edit"]
+        ]
+        self.assertEqual(edited, ["v1.0.0-draft", "v3.0.0-draft"])
+
+    def test_a_release_that_cannot_be_read_stops_before_any_publish(self) -> None:
+        status, _, err, tools = run_script(
+            "v1.0.0-draft\nv2.0.0-view-fails", step="publish"
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("cannot read the release for v2.0.0-view-fails", err)
+        self.assertNotIn("gh release edit", tools.names())
+
+    def test_nothing_released_makes_no_call_at_all(self) -> None:
+        for tags in ("", "\n", "  \n"):
+            with self.subTest(tags=tags):
+                status, out, _, tools = run_script(tags, step="publish")
+                self.assertEqual(status, 0)
+                self.assertEqual(tools.calls, [])
+                self.assertIn("nothing released", out)
+
+
+class MainTest(unittest.TestCase):
+    def test_a_missing_or_unknown_step_is_a_usage_error(self) -> None:
+        for argv in ([], ["bogus"], ["attach", "publish"], ["--help"]):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(publish.main(argv, {}), 2)
+                self.assertIn("usage:", err.getvalue())
+
+    def test_both_steps_read_tags_from_the_environment(self) -> None:
+        for step in ("attach", "publish"):
+            with self.subTest(step=step):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(publish.main([step], {"TAGS": ""}), 0)
+                self.assertIn("nothing released", out.getvalue())
 
 
 if __name__ == "__main__":
