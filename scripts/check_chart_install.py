@@ -1,12 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Installs the chart into a throwaway kind cluster with the images built from this tree.
+"""Installs the chart into a throwaway k3s cluster with the images built from this tree.
 
-It builds the docs image and the landing image, creates a cluster, loads the images, and installs
-the chart once for each layout of its values (every site at its own host, and one host with
-paths). It waits until the pods are ready, runs `helm test`, and requests the pages of both sites
-through their Services. The cluster has no ingress controller, so a request goes to the Service
-with the path that the host would send. The pages must carry the public address of the layout.
-The cluster is deleted at the end, also after a failure.
+It builds the docs image and the landing image, starts k3s in one container, imports the images,
+and installs the chart once for each layout of its values (every site at its own host, and one
+host with paths). It waits until the pods are ready, runs `helm test`, and requests the pages of
+both sites through their Services. The cluster has no ingress controller, so a request goes to
+the Service with the path that the host would send. The pages must carry the public address of
+the layout.
+
+k3s enforces NetworkPolicy through kube-router, as production does, and kube-router lets a new
+pod through a policy only after a gap of about two seconds. kind runs kindnet, which enforces
+nothing, so a policy would never be tested there. In the layout with one host a probe pod of
+another namespace must reach the site port and must not reach the metrics port. Then the chart is
+upgraded with the hardening off, and `helm test` runs again. The cluster is removed at the end,
+also after a failure. The engine must be allowed to run a privileged container.
 
 Usage:
     python scripts/check_chart_install.py [--engine podman]
@@ -18,6 +25,7 @@ import argparse
 import contextlib
 import json
 import os
+import platform
 import socket
 import subprocess
 import sys
@@ -31,7 +39,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CHART = ROOT / "charts" / "release-me"
-CLUSTER = "release-me-ci"
+# The cluster image, by tag and digest. The tag is the Kubernetes version of `kubectl` in mise.toml.
+K3S_IMAGE = (
+    "rancher/k3s:v1.37.4-k3s1@sha256:"
+    "df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a"
+)
+# The image of the probe pod. It is the test image of the chart, so the engine pulls one image.
+TEST_IMAGE = (
+    "curlimages/curl:8.24.0@sha256:"
+    "7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+)
 NAMESPACE = "release-me"
 RELEASE = "site"
 DOCS = "localhost/release-me-docs:local"
@@ -106,7 +123,7 @@ def install_command(values_file: str) -> list[str]:
     """The helm install of one layout, with the local images and no pull."""
     command = [
         "helm", "upgrade", "--install", RELEASE, str(CHART), "--namespace", NAMESPACE,
-        "--create-namespace", "--wait", "--timeout", "180s",
+        "--create-namespace", "--wait", "--rollback-on-failure", "--timeout", "180s",
         "--values", str(CHART / "ci" / values_file),
     ]  # fmt: skip
     # The cluster has no Gateway API CRDs. The HTTPRoutes are checked by the unit tests and by
@@ -128,7 +145,7 @@ def service_name(component: str) -> str:
 
 def diagnostic_commands(namespace: str) -> list[list[str]]:
     """What to print when `helm test` fails: the pods, their description with the events, the logs
-    of every container and the events of the namespace."""
+    of every container, the events of the namespace and the policies of the cluster."""
     base = ["kubectl", "--namespace", namespace]
     return [
         [*base, "get", "pods", "--output", "wide"],
@@ -136,6 +153,7 @@ def diagnostic_commands(namespace: str) -> list[list[str]]:
         [*base, "logs", "--selector", "app.kubernetes.io/instance=" + RELEASE,
          "--all-containers", "--prefix", "--ignore-errors", "--tail", "100"],
         [*base, "get", "events", "--sort-by", ".lastTimestamp"],
+        ["kubectl", "get", "pods,networkpolicies", "--all-namespaces", "--output", "wide"],
     ]  # fmt: skip
 
 
@@ -172,6 +190,65 @@ def run(
     if check and result.returncode != 0:
         raise RuntimeError(f"{command[0]} failed: {result.stdout}{result.stderr}")
     return result.stdout
+
+
+def retry(
+    command: Sequence[str], attempts: int, delay: float = 2.0, empty: bool = False
+) -> str:
+    """Runs a command until it exits 0 with output (with `empty`, without output), at most
+    `attempts` times, and returns the output. The last failure raises."""
+    for attempt in range(attempts):
+        result = subprocess.run(
+            list(command), cwd=ROOT, check=False, text=True, capture_output=True
+        )
+        if result.returncode == 0 and bool(result.stdout.strip()) != empty:
+            return result.stdout
+        if attempt == attempts - 1:
+            raise RuntimeError(
+                f"{command[0]} did not succeed in {attempts} attempts: "
+                f"{result.stdout}{result.stderr}"
+            )
+        time.sleep(delay)
+    raise RuntimeError("no attempts")
+
+
+def cluster_name(pid: int) -> str:
+    return f"release-me-chart-{pid}"
+
+
+def cluster_command(engine: str, name: str, port: int) -> list[str]:
+    """Starts k3s in a privileged container, with the API on a port of the loopback address."""
+    return [
+        engine, "run", "--detach", "--name", name, "--privileged",
+        "--tmpfs", "/run", "--tmpfs", "/var/run",
+        "--publish", f"127.0.0.1:{port}:6443", K3S_IMAGE, "server",
+        "--disable=traefik", "--disable=servicelb", "--disable=metrics-server",
+        "--tls-san=127.0.0.1", "--write-kubeconfig-mode=644",
+    ]  # fmt: skip
+
+
+PLATFORMS = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}
+
+
+def save_command(engine: str, image: str, archive: str, machine: str) -> list[str]:
+    """Saves an image as an archive. Docker saves all platforms of an image unless told one."""
+    command = [engine, "save", "--output", archive]
+    if engine == "docker" and machine.lower() in PLATFORMS:
+        command += ["--platform", f"linux/{PLATFORMS[machine.lower()]}"]
+    return [*command, image]
+
+
+def import_commands(engine: str, name: str, archive: str, stem: str) -> list[list[str]]:
+    """Copies an archive into the cluster container and imports it into containerd."""
+    target = f"/tmp/{stem}.tar"
+    return [
+        [engine, "cp", archive, f"{name}:{target}"],
+        [engine, "exec", name, "ctr", "--namespace", "k8s.io", "images", "import", target],
+    ]  # fmt: skip
+
+
+def kubeconfig_text(raw: str, port: int) -> str:
+    return raw.replace("https://127.0.0.1:6443", f"https://127.0.0.1:{port}")
 
 
 def free_port() -> int:
@@ -227,22 +304,7 @@ def get(port: int, path: str) -> str:
 def check_layout(name: str) -> list[str]:
     values, expectations = LAYOUTS[name]
     run(install_command(values))
-    try:
-        run(
-            [
-                "helm",
-                "test",
-                RELEASE,
-                "--namespace",
-                NAMESPACE,
-                "--timeout",
-                "120s",
-                "--logs",
-            ]
-        )
-    except RuntimeError:
-        diagnose()
-        raise
+    helm_test()
     answers: dict[Expectation, str] = {}
     for component in ("landing", "docs"):
         with port_forward(component) as port:
@@ -254,6 +316,7 @@ def check_layout(name: str) -> list[str]:
 
 
 WRONG_PORT = 3999
+PROBE_POD = "policy-probe"
 
 
 def break_service_command(component: str) -> list[str]:
@@ -266,6 +329,111 @@ def break_service_command(component: str) -> list[str]:
         "kubectl", "--namespace", NAMESPACE, "patch", "service", service_name(component),
         "--type", "merge", "--patch", patch,
     ]  # fmt: skip
+
+
+def policy_probe_command(image: str) -> list[str]:
+    """A pod of the namespace `default` that requests the site port, which the policy allows,
+    and the metrics port, which only the namespace `monitoring` may reach."""
+    site = f"http://{service_name('landing')}.{NAMESPACE}:3000/healthz"
+    metrics = f"http://{service_name('landing')}-metrics.{NAMESPACE}:9091/metrics"
+    # The site request retries because kube-router lets a new pod through only after a gap. The
+    # metrics request counts as blocked only on a timeout (28) or a refusal (7): a DNS error or
+    # any HTTP answer is not the policy at work.
+    script = (
+        "curl --silent --output /dev/null --max-time 5 --retry 15 --retry-delay 2 "
+        f"--retry-all-errors --fail {site} && echo open; "
+        f"curl --silent --output /dev/null --max-time 5 {metrics}; rc=$?; "
+        'if [ "$rc" -eq 28 ] || [ "$rc" -eq 7 ]; then echo blocked; '
+        'else echo "metrics curl exit $rc"; fi'
+    )
+    return [
+        "kubectl", "run", PROBE_POD, "--namespace", "default", "--restart=Never",
+        "--image", image, "--command", "--", "sh", "-c", script,
+    ]  # fmt: skip
+
+
+def probe_output_commands() -> list[list[str]]:
+    """Waits until the probe pod has finished, reads its log and deletes it. The output is read
+    from the log: `kubectl run --rm --stdin` attaches to the pod and loses the lines that the pod
+    prints after the first one."""
+    base = ["kubectl", "--namespace", "default"]
+    return [
+        [*base, "wait", "--for=jsonpath={.status.phase}=Succeeded",
+         f"pod/{PROBE_POD}", "--timeout", "120s"],
+        [*base, "logs", PROBE_POD],
+        [*base, "delete", "pod", PROBE_POD, "--ignore-not-found", "--wait"],
+    ]  # fmt: skip
+
+
+def upgrade_command(values_file: str) -> list[str]:
+    """The upgrade of the installed release with the hardening off."""
+    return [
+        "helm", "upgrade", RELEASE, str(CHART), "--namespace", NAMESPACE, "--reuse-values",
+        "--wait", "--rollback-on-failure", "--timeout", "180s",
+        "--values", str(CHART / "ci" / values_file),
+    ]  # fmt: skip
+
+
+def terminating_pods_command() -> list[str]:
+    """Lists the pods of the release that are being deleted. It prints nothing when none is."""
+    return [
+        "kubectl", "--namespace", NAMESPACE, "get", "pods",
+        "--selector", f"app.kubernetes.io/instance={RELEASE}",
+        "--output", "jsonpath={.items[?(@.metadata.deletionTimestamp)].metadata.name}",
+    ]  # fmt: skip
+
+
+def settle_after_upgrade() -> None:
+    """Waits until the old pods of the upgrade are gone. `helm upgrade --wait` returns when the
+    new pods are ready, and a request to the Service may still reach a pod that is terminating
+    and hang. Then it pauses, because kube-router lets new endpoints through a policy only after
+    a gap of about two seconds."""
+    retry(terminating_pods_command(), 60, empty=True)
+    time.sleep(5)
+
+
+def helm_test() -> None:
+    """Runs `helm test`. A failure prints the state of the cluster first."""
+    command = ["helm", "test", RELEASE, "--namespace", NAMESPACE]
+    try:
+        run([*command, "--timeout", "120s", "--logs"])
+    except RuntimeError:
+        diagnose()
+        raise
+
+
+def check_policy() -> list[str]:
+    """The policy lets a pod of another namespace reach the site port and not the metrics port.
+    Then the chart is upgraded with the hardening off and tested again."""
+    values, _ = LAYOUTS["one-host"]
+    run(install_command(values))
+    findings: list[str] = []
+    try:
+        run(policy_probe_command(TEST_IMAGE))
+        wait, logs, delete = probe_output_commands()
+        try:
+            run(wait)
+            output = run(logs)
+        finally:
+            run(delete, check=False)
+        print(f"policy probe: {output.strip()}", flush=True)
+        if "open" not in output:
+            findings.append(
+                "policy: a pod of another namespace did not reach the site port"
+            )
+        if "blocked" not in output:
+            findings.append(
+                "policy: a pod of another namespace reached the metrics port"
+            )
+        run(upgrade_command("hardening-off-values.yaml"))
+        settle_after_upgrade()
+        helm_test()
+    finally:
+        run(
+            ["helm", "uninstall", RELEASE, "--namespace", NAMESPACE, "--wait"],
+            check=False,
+        )
+    return findings
 
 
 def check_negative() -> list[str]:
@@ -300,28 +468,37 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", default="podman")
     args = parser.parse_args(argv)
-    env = {"KIND_EXPERIMENTAL_PROVIDER": args.engine} if args.engine == "podman" else {}
-    for command in build_commands(args.engine):
+    engine = args.engine
+    for command in build_commands(engine):
         run(command)
-    run(["kind", "delete", "cluster", "--name", CLUSTER], check=False, env=env)
+    name = cluster_name(os.getpid())
+    port = free_port()
     findings: list[str] = []
     try:
-        run(["kind", "create", "cluster", "--name", CLUSTER, "--wait", "120s"], env=env)
         with tempfile.TemporaryDirectory() as tmp:
+            run(cluster_command(engine, name, port))
+            raw = retry([engine, "exec", name, "cat", "/etc/rancher/k3s/k3s.yaml"], 60)
+            kubeconfig = Path(tmp) / "kubeconfig"
+            kubeconfig.write_text(kubeconfig_text(raw, port))
+            os.environ["KUBECONFIG"] = str(kubeconfig)
+            ready = ["kubectl", "wait", "--for=condition=Ready", "node", "--all"]
+            retry([*ready, "--timeout=10s"], 30)
             for image in (DOCS, LANDING):
-                archive = str(
-                    Path(tmp) / (image.split("/")[-1].replace(":", "_") + ".tar")
-                )
-                run([args.engine, "save", "-o", archive, image])
-                run(
-                    ["kind", "load", "image-archive", archive, "--name", CLUSTER],
-                    env=env,
-                )
-        for layout in LAYOUTS:
-            findings += check_layout(layout)
-        findings += check_negative()
+                stem = image.split("/")[-1].replace(":", "_")
+                archive = str(Path(tmp) / f"{stem}.tar")
+                run(save_command(engine, image, archive, platform.machine()))
+                for command in import_commands(engine, name, archive, stem):
+                    run(command)
+            for layout in LAYOUTS:
+                findings += check_layout(layout)
+            findings += check_policy()
+            findings += check_negative()
+    except RuntimeError:
+        logs = run([engine, "logs", "--tail", "40", name], check=False)
+        print(logs, file=sys.stderr)
+        raise
     finally:
-        run(["kind", "delete", "cluster", "--name", CLUSTER], check=False, env=env)
+        run([engine, "rm", "--force", "--volumes", name], check=False)
     for finding in findings:
         print(f"chart install: {finding}", file=sys.stderr)
     print("chart install:", "failed" if findings else "ok")

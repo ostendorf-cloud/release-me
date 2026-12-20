@@ -316,9 +316,10 @@ tasks:
 
   check:chart-install:
     desc: >-
-      Installs the chart into a throwaway kind cluster with the images built from this tree, in both
-      layouts, runs helm test and requests the pages of both sites. Needs a container engine and
-      starts its own cluster
+      Installs the chart into a throwaway k3s cluster that enforces NetworkPolicy, with the images
+      built from this tree, in both layouts, proves the policy blocks a pod of another namespace,
+      upgrades with the hardening off, runs helm test and requests the pages of both sites. Needs a
+      container engine that may run a privileged container
     cmds:
       - python scripts/check_chart_install.py --engine {{.ENGINE}}
 
