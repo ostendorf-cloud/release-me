@@ -250,6 +250,7 @@ func doPRComponent(
 	}
 	defer plan.cleanup(ctx)
 	plan.requireSignoff(ctx, cfg.Signoff)
+	plan.requireRebase(ctx, cfg.ReleasePullRequestRebase)
 
 	notes := ""
 	if existing != nil {
@@ -466,6 +467,7 @@ func doPRLocked(
 	}
 	defer plan.cleanup(ctx)
 	plan.requireSignoff(ctx, cfg.Signoff)
+	plan.requireRebase(ctx, cfg.ReleasePullRequestRebase)
 
 	notes := ""
 	if existing != nil {
@@ -1112,6 +1114,21 @@ func (p *releasePlan) requireSignoff(ctx context.Context, signoff string) {
 	}
 	trailers, err := gitOutput(ctx, p.tmp, "show", "-s", "--format=%(trailers:key=Signed-off-by,valueonly)", compareRef)
 	if err != nil || !slices.Contains(strings.Split(trailers, "\n"), signoff) {
+		p.changed = true
+	}
+}
+
+// requireRebase marks a release branch whose commit is not built directly on
+// the default branch's tip as changed, so it is rebuilt there, when
+// release-pull-request-rebase is on. It does nothing when the content already
+// differs or the key is off.
+func (p *releasePlan) requireRebase(ctx context.Context, enabled bool) {
+	if p.changed || !enabled {
+		return
+	}
+	parent, err := gitOutput(ctx, p.tmp, "rev-parse", "--verify", "--quiet", compareRef+"^")
+	head, herr := gitOutput(ctx, p.tmp, "rev-parse", "HEAD")
+	if err != nil || herr != nil || strings.TrimSpace(parent) != strings.TrimSpace(head) {
 		p.changed = true
 	}
 }

@@ -409,6 +409,12 @@ type Config struct {
 	// key: free text below the changelog of every release pull request
 	// body, "" for none. Nothing reads it back.
 	ReleasePullRequestFooter string
+	// ReleasePullRequestRebase is the top-level "release-pull-request-rebase"
+	// key, default false: when true, pr rebuilds an open release branch on
+	// the default branch's tip when the branch commit's parent is not that
+	// tip, even if the content is equal. It is a rebuild and a lease push,
+	// never a merge.
+	ReleasePullRequestRebase bool
 
 	Author Author
 	// Signoff is the top-level "signoff" key: "Name <email>" the release
@@ -889,6 +895,7 @@ type raw struct {
 	ReleasePullRequestDraft       *bool   `yaml:"release-pull-request-draft"`
 	ReleasePullRequestHeader      *string `yaml:"release-pull-request-header"`
 	ReleasePullRequestFooter      *string `yaml:"release-pull-request-footer"`
+	ReleasePullRequestRebase      *bool   `yaml:"release-pull-request-rebase"`
 
 	Author               *rawAuthor `yaml:"author"`
 	Signoff              *string    `yaml:"signoff"`
@@ -1335,6 +1342,9 @@ func Load(path string) (cfg Config, err error) {
 	}
 	if r.ReleasePullRequestDraft != nil {
 		cfg.ReleasePullRequestDraft = *r.ReleasePullRequestDraft
+	}
+	if r.ReleasePullRequestRebase != nil {
+		cfg.ReleasePullRequestRebase = *r.ReleasePullRequestRebase
 	}
 	for _, text := range []struct {
 		key   string
