@@ -98,15 +98,39 @@ tasks:
 
   release:site-image:
     desc: >-
-      Build one site image (docs or landing) for amd64 and arm64. With PUBLISH=true push it with SBOM
-      and provenance and sign it. Needs RELEASE_TAG and REPO_OWNER
+      Build one site image (docs or landing) for amd64 and arm64 with QEMU. Pushes nothing. Needs
+      RELEASE_TAG and REPO_OWNER
     vars:
       NAME: '{{.NAME | default "landing"}}'
-      PUBLISH: '{{.PUBLISH | default "false"}}'
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
-      - python scripts/publish_sites.py {{if eq .PUBLISH "true"}}--publish {{end}}image {{.NAME}}
+      - python scripts/publish_sites.py image {{.NAME}}
+
+  release:site-image-platform:
+    desc: >-
+      Build one platform of a site image (docs or landing) on this runner, push it by digest with
+      SBOM and provenance and write its digest into dist/digests. Runs only in the workflow
+      publish. Needs RELEASE_TAG and REPO_OWNER
+    vars:
+      NAME: '{{.NAME | default "landing"}}'
+      PLATFORM: '{{.PLATFORM | default "linux/amd64"}}'
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py image-platform {{.NAME}} {{.PLATFORM}}
+
+  release:site-image-manifest:
+    desc: >-
+      Join the digests of a site image (docs or landing) in dist/digests into one index, tag it
+      with the version, check it and sign it. Runs only in the workflow publish. Needs RELEASE_TAG
+      and REPO_OWNER
+    vars:
+      NAME: '{{.NAME | default "landing"}}'
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py image-manifest {{.NAME}}
 
   release:chart:
     desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER
