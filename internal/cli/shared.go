@@ -220,6 +220,7 @@ func doPRShared(
 	}
 	defer plan.cleanup(ctx)
 	plan.requireSignoff(ctx, cfg.Signoff)
+	plan.requireRebase(ctx, cfg.ReleasePullRequestRebase)
 
 	notes := ""
 	if existing != nil {
