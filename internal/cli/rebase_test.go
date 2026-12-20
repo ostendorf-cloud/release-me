@@ -38,6 +38,7 @@ func TestReleaseBranchBehindTheDefaultBranchIsRebuiltOnlyWhenRebaseIsOn(t *testi
 				if tc.behind {
 					commitEntry(t, dir, "chore: tidy the editor settings")
 				}
+				pushesBefore := len(f.CommitBranchCalls)
 				tip, err := gitOutput(t.Context(), dir, "rev-parse", "HEAD")
 				if err != nil {
 					t.Fatal(err)
@@ -46,14 +47,18 @@ func TestReleaseBranchBehindTheDefaultBranchIsRebuiltOnlyWhenRebaseIsOn(t *testi
 					t.Fatal(err)
 				}
 				after := bareBranchSHA(t, origin)
+				pushes := len(f.CommitBranchCalls) - pushesBefore
 				if !tc.wantPushed {
+					if pushes != 0 {
+						t.Fatalf("pushed %d release commits, want none", pushes)
+					}
 					if after != before {
 						t.Fatalf("branch moved from %s to %s, want it unchanged", before, after)
 					}
 					return
 				}
-				if after == before {
-					t.Fatal("branch was not rebuilt")
+				if after == before || pushes != 1 {
+					t.Fatalf("pushes = %d, branch %s -> %s, want one rebuilt commit", pushes, before, after)
 				}
 				parentLine, err := gitOutput(t.Context(), origin, "log", "-1", "--format=%P", mainBranch)
 				if err != nil {
