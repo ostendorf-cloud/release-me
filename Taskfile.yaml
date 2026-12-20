@@ -49,14 +49,22 @@ tasks:
       - cosign sign --yes "{{.IMAGE}}@{{.DIGEST}}"
 
   release:image-verify:
-    desc: Verify that the publish workflow of REPOSITORY signed IMAGE@DIGEST, as a user of the image does
+    desc: >-
+      Verify that WORKFLOW of REPOSITORY signed IMAGE@DIGEST on REF, as a user of the image does. The signer
+      identity is https://github.com/REPOSITORY/.github/workflows/WORKFLOW@REF with the GitHub OIDC issuer.
+      WORKFLOW is a file name, default publish.yaml. REF is a regexp, default refs/tags/.+. For static-server:
+      task release:image-verify IMAGE=ghcr.io/ostendorf-cloud/static-server DIGEST=sha256:...
+      REPOSITORY=ostendorf-cloud/static-server WORKFLOW=release.yaml REF=refs/heads/main
+    vars:
+      WORKFLOW: '{{.WORKFLOW | default "publish.yaml"}}'
+      REF: '{{.REF | default "refs/tags/.+"}}'
     requires:
       vars: [IMAGE, DIGEST, REPOSITORY]
     cmds:
       - >-
         cosign verify
         --certificate-identity-regexp
-        '^https://github\.com/{{.REPOSITORY}}/\.github/workflows/publish\.yaml@refs/tags/.+$'
+        '^https://github\.com/{{.REPOSITORY | replace "." "\\."}}/\.github/workflows/{{.WORKFLOW | replace "." "\\."}}@{{.REF}}$'
         --certificate-oidc-issuer https://token.actions.githubusercontent.com
         "{{.IMAGE}}@{{.DIGEST}}"
 
