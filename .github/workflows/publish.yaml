@@ -210,8 +210,13 @@ jobs:
           task release:image-sign IMAGE="${IMAGE}" DIGEST="${DIGEST}"
           task release:image-verify IMAGE="${IMAGE}" DIGEST="${DIGEST}" REPOSITORY="${GITHUB_REPOSITORY}"
 
+  # The preflight and the site and chart jobs below push and sign after the release is public.
+  # release.yaml has built the same images and verified the chart version before it published the
+  # release, as a gate. These jobs stay as the idempotent repair path: a rerun of this workflow adds
+  # what is missing, with no new release.
+  #
   # Before the site jobs push anything: Chart.yaml has the version of the tag in version and
-  # appVersion. These jobs run after the release is public, so a mismatch must stop them here.
+  # appVersion. A mismatch must stop them here.
   preflight:
     runs-on: ubuntu-latest
     timeout-minutes: 10

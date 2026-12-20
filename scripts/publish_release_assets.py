@@ -1,10 +1,15 @@
 # Copyright 2026 Simon Ostendorf
 # SPDX-License-Identifier: Apache-2.0
-"""Builds and attaches the release assets, then publishes the draft release.
+"""Builds and attaches the release assets, and publishes the draft release.
 
-For each tag in TAGS it builds the archives and checksums goreleaser already
-produces for this project, attaches them to the draft release release-me created
-for the tag, and publishes it.
+Two steps, one argument each:
+
+- attach: for each tag in TAGS it builds the archives and checksums goreleaser
+  already produces for this project and attaches them to the draft release
+  release-me created for the tag. The release stays a draft.
+- publish: for each tag in TAGS it publishes the draft release. release.yaml runs
+  this step in a job that waits for every other gate of the release (the site
+  images and the chart build), so a failed gate leaves the release a draft.
 
 goreleaser never touches the GitHub release here (--skip=publish): its own lookup
 of an existing release by tag cannot see a draft ("get a release by tag name"
@@ -81,10 +86,10 @@ def keep_for_attestation(tag: str, files: Sequence[Path], keep: Path) -> None:
         shutil.copy2(file, target / file.name)
 
 
-def build_and_publish(
+def build_and_attach(
     tag: str, directory: str, runner: Run, keep: Path | None = None
 ) -> None:
-    """Builds in a worktree of the tag, attaches the assets and publishes.
+    """Builds in a worktree of the tag and attaches the assets to the draft.
 
     goreleaser signs the checksums file keyless with cosign, so the signature
     bundle is among the assets and the run fails without it: a release is never
@@ -125,11 +130,9 @@ def build_and_publish(
         ],
         cwd=directory,
     )
-    print(f"publishing {tag}")
-    runner(["gh", "release", "edit", tag, "--draft=false"], cwd=directory)
 
 
-def publish_all(tags: str, runner: Run = run, keep: Path | None = None) -> None:
+def attach_all(tags: str, runner: Run = run, keep: Path | None = None) -> None:
     lines = [line for line in tags.split("\n") if line.strip()]
     if not lines:
         print("nothing released, nothing to attach")
@@ -142,13 +145,32 @@ def publish_all(tags: str, runner: Run = run, keep: Path | None = None) -> None:
         print(f"building {tag} in its own worktree")
         directory = tempfile.mkdtemp(prefix="publish-release-assets.")
         try:
-            build_and_publish(tag, directory, runner, keep)
+            build_and_attach(tag, directory, runner, keep)
         finally:
             try:
                 runner(["git", "worktree", "remove", "--force", directory])
             except (subprocess.CalledProcessError, OSError):
                 pass
             shutil.rmtree(directory, ignore_errors=True)
+
+
+def publish_all(tags: str, runner: Run = run) -> None:
+    """Publishes the draft release of every tag.
+
+    Every release is read before the first one is published, so a release that
+    cannot be read stops the run with nothing published.
+    """
+    lines = [line for line in tags.split("\n") if line.strip()]
+    if not lines:
+        print("nothing released, nothing to publish")
+        return
+    drafts = [(tag, read_draft_state(tag, runner)) for tag in lines]
+    for tag, is_draft in drafts:
+        if not is_draft:
+            print(f"{tag} is already published")
+            continue
+        print(f"publishing {tag}")
+        runner(["gh", "release", "edit", tag, "--draft=false"])
 
 
 def write_attest_output(keep: Path | None, env: Mapping[str, str]) -> None:
@@ -168,18 +190,23 @@ def write_attest_output(keep: Path | None, env: Mapping[str, str]) -> None:
 
 
 def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
-    if argv:
+    if len(argv) != 1 or argv[0] not in ("attach", "publish"):
         print(
-            "usage: publish_release_assets.py (reads TAGS, ATTEST_DIR, GITHUB_OUTPUT)",
+            "usage: publish_release_assets.py attach|publish\n"
+            "  attach  reads TAGS, ATTEST_DIR, GITHUB_OUTPUT\n"
+            "  publish reads TAGS",
             file=sys.stderr,
         )
         return 2
     environment = os.environ if env is None else env
     keep_dir = environment.get("ATTEST_DIR", "")
-    keep = Path(keep_dir) if keep_dir else None
+    keep = Path(keep_dir) if keep_dir and argv[0] == "attach" else None
     try:
-        publish_all(environment.get("TAGS", ""), keep=keep)
-        write_attest_output(keep, environment)
+        if argv[0] == "attach":
+            attach_all(environment.get("TAGS", ""), keep=keep)
+            write_attest_output(keep, environment)
+        else:
+            publish_all(environment.get("TAGS", ""))
     except PublishError as error:
         print(str(error), file=sys.stderr)
         return 1
