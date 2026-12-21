@@ -27,12 +27,15 @@ jobs:
   # multi-platform manifest list.
   image-build:
     strategy:
+      fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
+        arch: [amd64, arm64]
         include:
-          - platform: linux/amd64
+          - arch: amd64
+            platform: linux/amd64
             runner: ubuntu-latest
-          - platform: linux/arm64
+          - arch: arm64
+            platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -46,16 +49,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve the version and the artifact name
+      - name: Resolve the version
         id: meta
         env:
           TAG_NAME: ${{ github.event.release.tag_name }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          {
-            echo "version=${TAG_NAME#v}"
-            echo "pair=${PLATFORM//\//-}"
-          } >> "${GITHUB_OUTPUT}"
+        run: echo "version=${TAG_NAME#v}" >> "${GITHUB_OUTPUT}"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
@@ -92,7 +90,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: image-digests-${{ steps.meta.outputs.pair }}
+          name: image-digests-${{ matrix.arch }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -234,18 +232,31 @@ jobs:
       - run: task release:verify
 
   # The landing page and the documentation each have an image of their own, built on the
-  # static-server base image that their Containerfiles pin. Each is one build of both
-  # platforms. The site stage of the Containerfile runs on the build platform only, so the
-  # arm64 build runs no Node under QEMU. The step pushes with SBOM and provenance and signs the
-  # index by digest. A version that is already in the registry is only signed, never built again.
-  site-landing:
+  # static-server base image that their Containerfiles pin. Each is built once per platform, at
+  # the same time, on the native runner of that platform, and pushed by digest only. One manifest
+  # job per image then joins the two digests into one index, tags it with the version, checks
+  # that both platforms and their attestations are in it and signs it by digest. A version that
+  # is already in the registry is never built again, only checked and signed.
+  site-image-platform:
+    name: site-image (${{ matrix.name }}, ${{ matrix.arch }})
     needs: preflight
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [docs, landing]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
-      id-token: write
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name }}
       REPO_OWNER: ${{ github.repository_owner }}
@@ -255,8 +266,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         with:
-          install_args: python task cosign
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+          install_args: python task
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
@@ -270,14 +280,25 @@ jobs:
         run: |
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout "$GITHUB_SHA" -- build/docs/Containerfile build/landing/Containerfile
-      - run: task release:site-image NAME=landing PUBLISH=true
+      - run: task release:site-image-platform NAME=${{ matrix.name }} PLATFORM=${{ matrix.platform }}
         env:
           GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: site-digest-${{ matrix.name }}-${{ matrix.arch }}
+          path: dist/digests/${{ matrix.name }}-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
 
-  site-docs:
-    needs: preflight
+  site-image-manifest:
+    name: site-image-manifest (${{ matrix.name }})
+    needs: site-image-platform
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [docs, landing]
     permissions:
       contents: read
       packages: write
@@ -292,27 +313,25 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         with:
           install_args: python task cosign
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The content is that of the tag, the build recipe is that of the workflow. See the job
-      # site-landing.
-      - name: Take the build recipe from the commit of the run
-        run: |
-          git fetch --depth=1 origin "$GITHUB_SHA"
-          git checkout "$GITHUB_SHA" -- build/docs/Containerfile build/landing/Containerfile
-      - run: task release:site-image NAME=docs PUBLISH=true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: site-digest-${{ matrix.name }}-*
+          merge-multiple: true
+          path: dist/digests
+      - run: task release:site-image-manifest NAME=${{ matrix.name }}
         env:
           GH_TOKEN: ${{ github.token }}
 
   # The chart comes after the images it points at. Its version must be the version of the tag,
   # which the release pull request writes into Chart.yaml.
   chart:
-    needs: [preflight, site-landing, site-docs]
+    needs: [preflight, site-image-manifest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
