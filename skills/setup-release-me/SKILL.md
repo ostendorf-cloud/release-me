@@ -84,7 +84,12 @@ Four choices belong to the human, so ask each once, recommendation first:
   `labels.prerelease`, so the repository needs only the pending and tagged labels. A type of
   another name, such as `next`, goes under `labels.prerelease` too, with its own label.
 - Use a GitHub App token (recommended: its release pull requests trigger checks and the
-  release commit is attributed to its bot) or a repository token.
+  release commit is attributed to its bot) or the token of the repository,
+  `secrets.GITHUB_TOKEN`. The permissions follow the choice:
+  - App: the App has `contents: write`, `pull-requests: write` and `issues: write`. The job has
+    `contents: read` only.
+  - `secrets.GITHUB_TOKEN`: the job has `contents: write`, `pull-requests: write` and
+    `issues: write`. The release pull requests it opens trigger no checks.
 
 Everything else is derived:
 
@@ -122,17 +127,26 @@ write after confirmation:
   for the human to create. Labels are repository settings, and the skill creates none.
 - `.github/workflows/release.yaml` from `docs/04.reference/3.github-action.md`'s "Triggering the
   workflow" section:
-  `push` to the default
-  branch plus `pull_request` with types `labeled` and `unlabeled`, the job guard listing
-  exactly the configured pending, tagged and pre-release label names, a checkout of the base
-  branch with `fetch-depth: 0` and, recommended, `persist-credentials: false` (release-me
-  reads and publishes its branch with the token alone), and
-  `ostendorf-cloud/release-me/action` pinned to the release's commit SHA with the version as a
-  trailing comment.
+  - `push` to the default branch plus `pull_request` with types `labeled` and `unlabeled`.
+  - A job guard that lets a label run handle only release pull requests of the repository
+    itself. Three conditions together: the head repository is the repository itself, the head
+    branch starts with `release-me/`, and the changed label is one of the configured pending,
+    tagged and pre-release label names. `.github/workflows/release.yaml` of
+    `ostendorf-cloud/release-me` at the pinned release shows the condition.
+  - A checkout of the base branch with `fetch-depth: 0` and `persist-credentials: false`
+    (release-me reads and publishes its branch with the token alone). The App way passes the
+    App token to the checkout as `token`.
+  - The job permissions of the token chosen in step 2.
+  - `ostendorf-cloud/release-me/action` pinned to the release's commit SHA with the version as
+    a trailing comment.
+  - A step that builds or publishes runs only when the action output `tags` is not empty, such
+    as `if: steps.release.outputs.tags != ''`. The action step needs an `id` for that, and a
+    separate job needs `tags` as a job output.
 
-Done when both files exist, the missing labels are handed over, and the guard's label list
-equals the pending, tagged and pre-release labels in `release-me.yaml`, name for name, every
-one of a list.
+Done when both files exist, the missing labels are handed over, the guard also checks the head
+repository and the `release-me/` branch prefix, the permissions match the chosen token, and the
+guard's label list equals the pending, tagged and pre-release labels in `release-me.yaml`, name
+for name, every one of a list.
 
 ### 4. Prove
 

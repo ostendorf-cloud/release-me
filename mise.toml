@@ -16,6 +16,8 @@ task = "3"
 golangci-lint = "2.15.0"
 actionlint = "1"
 markdownlint-cli2 = "0.24.2"
+# yamllint comes from PyPI, and the pypi backend of mise needs uv.
+uv = "0.13.16"
 yamllint = "1"
 gitleaks = "8"
 goreleaser = "2"
