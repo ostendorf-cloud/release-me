@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -658,30 +659,57 @@ func TestCreateReleaseWrapsAnyOtherBadRequest(t *testing.T) {
 
 func TestMergeCommit(t *testing.T) {
 	t.Parallel()
+	// A fast-forward merge without squash, as GitLab answers it.
+	const fastForward = `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": null, "sha": "f00dfeed", "target_branch": "release/1.x"}`
 	cases := []struct {
-		name    string
-		body    string
-		want    string
-		wantErr string
+		name string
+		body string
+		// baseStatus and base are the answer of the merge_base endpoint. A
+		// zero status means the endpoint must not be called.
+		baseStatus int
+		base       string
+		want       string
+		wantErr    string
 	}{
 		{
 			name: "returns the merge commit SHA",
-			body: `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef", "squash_commit_sha": "c0ffee"}`,
+			body: `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef", "squash_commit_sha": "c0ffee", "sha": "f00dfeed", "target_branch": "release/1.x"}`,
 			want: "deadbeef",
 		},
 		{
 			name: "falls back to the squash commit SHA when GitLab made no merge commit",
-			body: `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": "c0ffee"}`,
+			body: `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": "c0ffee", "sha": "f00dfeed", "target_branch": "release/1.x"}`,
 			want: "c0ffee",
 		},
 		{
-			name:    "fails naming the merge request when both SHAs are null",
-			body:    `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": null}`,
+			name:       "returns the head commit after a fast-forward when the target branch contains it",
+			body:       fastForward,
+			baseStatus: http.StatusOK,
+			base:       `{"id": "f00dfeed"}`,
+			want:       "f00dfeed",
+		},
+		{
+			name:       "fails when the target branch does not contain the head commit",
+			body:       fastForward,
+			baseStatus: http.StatusOK,
+			base:       `{"id": "0ddba11"}`,
+			wantErr:    "merge request !12: commit f00dfeed is not on branch release/1.x",
+		},
+		{
+			name:       "fails when the target branch cannot be checked",
+			body:       fastForward,
+			baseStatus: http.StatusNotFound,
+			base:       `{"message": "404 Ref Not Found"}`,
+			wantErr:    "merge request !12: check that commit f00dfeed is on branch release/1.x",
+		},
+		{
+			name:    "fails naming the merge request when GitLab names no commit at all",
+			body:    `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": null, "sha": null, "target_branch": "main"}`,
 			wantErr: "merge request !12",
 		},
 		{
 			name:    "fails for a merge request that is not merged yet",
-			body:    `{"iid": 12, "state": "opened", "merge_commit_sha": null}`,
+			body:    `{"iid": 12, "state": "opened", "merge_commit_sha": null, "sha": "f00dfeed", "target_branch": "main"}`,
 			wantErr: "merge request !12",
 		},
 	}
@@ -691,6 +719,16 @@ func TestMergeCommit(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests/12", func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprint(w, tc.body)
+			})
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/repository/merge_base", func(w http.ResponseWriter, r *http.Request) {
+				if tc.baseStatus == 0 {
+					t.Error("merge_base was called")
+				}
+				if refs := r.URL.Query()["refs[]"]; !slices.Equal(refs, []string{"f00dfeed", "release/1.x"}) {
+					t.Errorf("refs[] = %q, want the head commit and the target branch", refs)
+				}
+				w.WriteHeader(tc.baseStatus)
+				fmt.Fprint(w, tc.base)
 			})
 			f, _ := newTestForge(t, mux)
 
