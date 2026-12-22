@@ -217,10 +217,11 @@ confirmation:
   `docs/04.reference/3.github-action.md`'s "Triggering the workflow" section shows it: `push` to
   the default branch
   plus `pull_request` with types
-  `labeled` and `unlabeled`, a job guard listing exactly the pending, tagged and pre-release
-  labels in `release-me.yaml`, `labels.extra` left out, a
-  checkout of the base branch with `fetch-depth: 0`, the action pinned to the release's commit
-  SHA with the version as a trailing comment.
+  `labeled` and `unlabeled`, a job guard that requires the head repository to be this
+  repository, the head branch to start with `release-me/` and the changed label to be one of
+  exactly the pending, tagged and pre-release labels in `release-me.yaml`, `labels.extra` left
+  out, a checkout of the base branch with `fetch-depth: 0` and `persist-credentials: false`,
+  the action pinned to the release's commit SHA with the version as a trailing comment.
 - Rewire each consumer from step 1 to a signal release-me does produce: one of the
   action's outputs through the table below, a pushed tag matching the component's
   `tag-prefix`, a published GitHub release, or a check against the package registry. The
