@@ -595,7 +595,9 @@ func toPullRequest(pr *gogithub.PullRequest) forge.PullRequest {
 		URL:     pr.GetHTMLURL(),
 		Merged:  pr.GetMerged() || !pr.GetMergedAt().IsZero(),
 		HeadSHA: pr.GetHead().GetSHA(),
-		Author:  pr.GetUser().GetLogin(),
+
+		TargetBranch: pr.GetBase().GetRef(),
+		Author:       pr.GetUser().GetLogin(),
 	}
 }
 

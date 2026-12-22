@@ -57,6 +57,9 @@ type PullRequest struct {
 	URL     string
 	Merged  bool
 	HeadSHA string
+	// TargetBranch is the branch the pull request merges into, "" when the
+	// forge does not report one.
+	TargetBranch string
 	// Author is the login of the account that opened the pull request,
 	// without "@", "" when the forge does not report one.
 	Author string
@@ -131,7 +134,8 @@ type Forge interface {
 
 	// PullRequests lists pull requests with the given head branch and
 	// state, "open" or "closed". "closed" includes the merged ones, as on
-	// GitHub, whatever the forge calls them.
+	// GitHub, whatever the forge calls them. It lists only pull requests
+	// whose head branch is in the repository itself, never one from a fork.
 	PullRequests(ctx context.Context, owner, repo, head, state string) ([]PullRequest, error)
 
 	// CreatePullRequest opens a pull request from head onto base, with the

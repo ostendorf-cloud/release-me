@@ -53,7 +53,8 @@ func TestPullRequest(t *testing.T) {
 					"web_url": "https://gitlab.example.com/group/project/-/merge_requests/5",
 					"labels": ["release: pending", "feature"],
 					"state": "opened",
-					"sha": "deadbeef"
+					"sha": "deadbeef",
+					"target_branch": "main"
 				}`)
 			},
 			want: forge.PullRequest{
@@ -63,6 +64,8 @@ func TestPullRequest(t *testing.T) {
 				Labels:  []string{"release: pending", "feature"},
 				URL:     "https://gitlab.example.com/group/project/-/merge_requests/5",
 				HeadSHA: "deadbeef",
+
+				TargetBranch: "main",
 			},
 		},
 		{
@@ -129,7 +132,7 @@ func TestPullRequests(t *testing.T) {
 		if got := r.URL.Query().Get("state"); got != "opened" {
 			t.Errorf("state query = %q, want %q", got, "opened")
 		}
-		fmt.Fprint(w, `[{"iid": 9, "title": "chore(main): release v0.2.0", "state": "opened"}]`)
+		fmt.Fprint(w, `[{"iid": 9, "title": "chore(main): release v0.2.0", "state": "opened", "target_branch": "main"}]`)
 	})
 	f, _ := newTestForge(t, mux)
 
@@ -137,9 +140,44 @@ func TestPullRequests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PullRequests() error = %v", err)
 	}
-	want := []forge.PullRequest{{Number: 9, Title: "chore(main): release v0.2.0"}}
+	want := []forge.PullRequest{{Number: 9, Title: "chore(main): release v0.2.0", TargetBranch: "main"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PullRequests() = %+v, want %+v", got, want)
+	}
+}
+
+func TestPullRequestsLeavesOutMergeRequestsFromForks(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		source string
+		want   []int
+	}{
+		{name: "from the project itself", source: "42", want: []int{9}},
+		{name: "from a fork", source: "77"},
+		{name: "from a deleted fork", source: "null"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `[{"iid": 9, "state": "opened", "source_project_id": %s, "target_project_id": 42}]`, tc.source)
+			})
+			f, _ := newTestForge(t, mux)
+
+			prs, err := f.PullRequests(context.Background(), "owner", "repo", "release-me/main", "open")
+			if err != nil {
+				t.Fatalf("PullRequests() error = %v", err)
+			}
+			var got []int
+			for _, pr := range prs {
+				got = append(got, pr.Number)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("PullRequests() numbers = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

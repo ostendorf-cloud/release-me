@@ -55,7 +55,8 @@ func TestPullRequest(t *testing.T) {
 					"body": "adds release-me next",
 					"html_url": "https://github.com/owner/repo/pull/5",
 					"labels": [{"name": "release: pending"}, {"name": "feature"}],
-					"user": {"login": "octocat"}
+					"user": {"login": "octocat"},
+					"base": {"ref": "main"}
 				}`)
 			},
 			want: forge.PullRequest{
@@ -65,6 +66,8 @@ func TestPullRequest(t *testing.T) {
 				Labels: []string{"release: pending", "feature"},
 				URL:    "https://github.com/owner/repo/pull/5",
 				Author: "octocat",
+
+				TargetBranch: "main",
 			},
 		},
 		{
@@ -135,8 +138,8 @@ func TestPullRequests(t *testing.T) {
 			t.Errorf("state query = %q, want %q", got, "closed")
 		}
 		fmt.Fprint(w, `[
-			{"number": 9, "title": "chore(main): release v0.2.0"},
-			{"number": 7, "title": "chore(main): release v0.1.0", "merged_at": "2026-01-02T03:04:05Z"}
+			{"number": 9, "title": "chore(main): release v0.2.0", "base": {"ref": "develop"}},
+			{"number": 7, "title": "chore(main): release v0.1.0", "merged_at": "2026-01-02T03:04:05Z", "base": {"ref": "main"}}
 		]`)
 	})
 	f := newTestForge(t, mux)
@@ -146,8 +149,8 @@ func TestPullRequests(t *testing.T) {
 		t.Fatalf("PullRequests() error = %v", err)
 	}
 	want := []forge.PullRequest{
-		{Number: 9, Title: "chore(main): release v0.2.0", Labels: []string{}},
-		{Number: 7, Title: "chore(main): release v0.1.0", Labels: []string{}, Merged: true},
+		{Number: 9, Title: "chore(main): release v0.2.0", Labels: []string{}, TargetBranch: "develop"},
+		{Number: 7, Title: "chore(main): release v0.1.0", Labels: []string{}, Merged: true, TargetBranch: "main"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PullRequests() = %+v, want %+v", got, want)

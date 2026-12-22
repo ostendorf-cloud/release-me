@@ -73,6 +73,7 @@ func TestFakePullRequestsReturnsTheConfiguredList(t *testing.T) {
 			fixture: forge.PullRequest{Number: 5, Title: "chore(main): release v0.2.0"},
 			want: forge.PullRequest{
 				Number: 5, Title: "chore(main): release v0.2.0", URL: "https://github.com/owner/repo/pull/5",
+				TargetBranch: "main",
 			},
 		},
 		{
@@ -82,6 +83,16 @@ func TestFakePullRequestsReturnsTheConfiguredList(t *testing.T) {
 			},
 			want: forge.PullRequest{
 				Number: 5, Title: "chore(main): release v0.2.0", URL: "https://github.example.com/owner/repo/pull/5",
+				TargetBranch: "main",
+			},
+		},
+		{
+			name: "an entry with a target branch keeps it",
+			fixture: forge.PullRequest{
+				Number: 5, URL: "https://github.com/owner/repo/pull/5", TargetBranch: "develop",
+			},
+			want: forge.PullRequest{
+				Number: 5, URL: "https://github.com/owner/repo/pull/5", TargetBranch: "develop",
 			},
 		},
 	}
@@ -125,6 +136,9 @@ func TestFakeCreatePullRequestRecordsTheCallAndAssignsANumber(t *testing.T) {
 	}
 	if got.Number != 1 {
 		t.Fatalf("CreatePullRequest() number = %d, want 1", got.Number)
+	}
+	if got.TargetBranch != "main" {
+		t.Fatalf("CreatePullRequest() target branch = %q, want %q", got.TargetBranch, "main")
 	}
 	if len(f.CreatedPullRequests) != 1 || f.CreatedPullRequests[0].Base != "main" {
 		t.Fatalf("CreatedPullRequests = %+v", f.CreatedPullRequests)
@@ -186,6 +200,17 @@ func TestFakeDefaultBranch(t *testing.T) {
 	}
 	if got != "trunk" {
 		t.Fatalf("DefaultBranch() = %q, want %q", got, "trunk")
+	}
+}
+
+func TestFakeDefaultBranchIsMainWhenUnset(t *testing.T) {
+	t.Parallel()
+	got, err := (&forgetest.Fake{}).DefaultBranch(context.Background(), "owner", "repo")
+	if err != nil {
+		t.Fatalf("DefaultBranch() error = %v", err)
+	}
+	if got != "main" {
+		t.Fatalf("DefaultBranch() = %q, want %q", got, "main")
 	}
 }
 

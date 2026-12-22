@@ -88,7 +88,11 @@ type mergeRequest struct {
 	// SquashCommitSHA is the squash commit, empty until merged.
 	SquashCommitSHA string `json:"squash_commit_sha"`
 	TargetBranch    string `json:"target_branch"`
-	Draft           bool   `json:"draft"`
+	// SourceProjectID differs from TargetProjectID for a merge request
+	// from a fork, and is null, read as 0, once the fork is deleted.
+	SourceProjectID int  `json:"source_project_id"`
+	TargetProjectID int  `json:"target_project_id"`
+	Draft           bool `json:"draft"`
 	Author          struct {
 		Username string `json:"username"`
 	} `json:"author"`
@@ -133,7 +137,9 @@ func toPullRequest(mr mergeRequest) forge.PullRequest {
 		URL:     mr.WebURL,
 		Merged:  mr.State == "merged",
 		HeadSHA: mr.SHA,
-		Author:  mr.Author.Username,
+
+		TargetBranch: mr.TargetBranch,
+		Author:       mr.Author.Username,
 	}
 }
 
@@ -165,7 +171,8 @@ func (f *Forge) PullRequest(ctx context.Context, owner, repo string, number int)
 	return toPullRequest(mr), nil
 }
 
-// PullRequests implements forge.Forge.
+// PullRequests implements forge.Forge. GitLab's source branch filter also
+// matches a merge request from a fork, which is left out.
 func (f *Forge) PullRequests(ctx context.Context, owner, repo, head, state string) ([]forge.PullRequest, error) {
 	var out []forge.PullRequest
 	for _, glState := range toGitLabStates(state) {
@@ -186,6 +193,9 @@ func (f *Forge) PullRequests(ctx context.Context, owner, repo, head, state strin
 				return nil, fmt.Errorf("gitlab: list %s merge requests for %s: %w", glState, head, err)
 			}
 			for _, mr := range mrs {
+				if mr.SourceProjectID != mr.TargetProjectID {
+					continue
+				}
 				out = append(out, toPullRequest(mr))
 			}
 			page = resp.Header.Get("X-Next-Page")
