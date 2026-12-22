@@ -820,6 +820,72 @@ func TestDoPRChangesNothingWhenAlreadyUpToDate(t *testing.T) {
 	}
 }
 
+// TestDoPRComparesAChangelogWithTextAboveItsSections covers a changelog
+// with text between its header and its first older section, which reads as
+// part of the new section. A rerun with nothing new must push nothing, and a
+// new entry must still push.
+func TestDoPRComparesAChangelogWithTextAboveItsSections(t *testing.T) {
+	const older = "\n## v0.1.0 (2026-10-01)\n\n- first\n"
+	cases := []struct {
+		name      string
+		changelog string
+	}{
+		{name: "header and text", changelog: "# Changelog\n\nWritten by hand.\n"},
+		{name: "header, text and an older section", changelog: "# Changelog\n\nWritten by hand.\n" + older},
+		{name: "another title and text", changelog: "# Change Log\n\nWritten by hand.\n"},
+		{
+			name:      "header, text and an older section with CRLF",
+			changelog: strings.ReplaceAll("# Changelog\n\nWritten by hand.\n"+older, "\n", "\r\n"),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, origin := newPRRepo(t)
+			// Stored as written, also where git turns core.autocrlf on.
+			runGit(t, dir, "config", "core.autocrlf", "false")
+			writeAndCommit(t, dir, "CHANGELOG.md", tc.changelog, "chore: initial commit")
+			tagRepo(t, dir)
+			commitEntry(t, dir, "feat: add the widget")
+
+			f := newPRFake(origin)
+			run := func() string {
+				t.Helper()
+				var out bytes.Buffer
+				if err := doPR(t.Context(), dir, config.Default(), "", f, discardLogger(), false, &out); err != nil {
+					t.Fatalf("doPR() error = %v", err)
+				}
+				return out.String()
+			}
+			run()
+			created := f.CreatedPullRequests[0]
+			open := forgetest.ListResponse{Head: mainBranch, State: "open", PullRequests: []forge.PullRequest{
+				{Number: 1, Title: created.Title, Body: created.Body, HeadSHA: bareBranchSHA(t, origin)},
+			}}
+			f.ListResponses = []forgetest.ListResponse{open}
+			commits := len(f.CommitBranchCalls)
+
+			if out := run(); !strings.Contains(out, "release pull request up to date") {
+				t.Errorf("stdout = %q, want it to report up to date", out)
+			}
+			if got := len(f.CommitBranchCalls); got != commits {
+				t.Fatalf("CommitBranchCalls = %d, want %d after a rerun with nothing new", got, commits)
+			}
+
+			commitEntry(t, dir, "feat: add the gadget")
+			run()
+			if got := len(f.CommitBranchCalls); got <= commits {
+				t.Fatalf("CommitBranchCalls = %d, want more than %d after a new entry", got, commits)
+			}
+			got := showBareBranchFile(t, origin, "CHANGELOG.md")
+			for _, want := range []string{"- add the gadget", "Written by hand."} {
+				if !strings.Contains(got, want) {
+					t.Errorf("CHANGELOG.md = %q, want it to contain %q", got, want)
+				}
+			}
+		})
+	}
+}
+
 // TestDoPRRendersTheGuideWithTheRealTagAndConfiguredLabelNames confirms the
 // "How this release works" guide names the tag this pull request's merge
 // would actually create, and the configured label names, never the

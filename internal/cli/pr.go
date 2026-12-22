@@ -1102,7 +1102,10 @@ func prependSection(baseline, section string) string {
 // not read back counts as not matching only when the heading the push
 // would write does read back: when neither does, a push could never make
 // the comparison settle, so the heading is left out of it and only the
-// entries underneath and desiredFiles decide.
+// entries underneath and desiredFiles decide. The entries are compared as
+// the top section of the changelog write would produce, which includes the
+// text between the header and the first older section: write puts the new
+// section above that text, and no version heading separates the two.
 func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelogUpdate, desiredFiles map[string]string, branch string) bool {
 	pushURL, err := gitOutput(ctx, tmp, "remote", "get-url", "--push", "origin")
 	if err != nil {
@@ -1152,7 +1155,12 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 			return false
 		}
 		existingBody, ok := changelog.TopSection(changelogContent)
-		if !ok || existingBody != c.entriesBody {
+		if !ok {
+			return false
+		}
+		section := changelog.RenderHeading(c.version, time.Time{}, c.compareURL, "") + "\n\n" + c.entriesBody + "\n"
+		expected := strings.ReplaceAll(prependSection(c.baseline, section), "\r\n", "\n")
+		if want, ok := changelog.TopSection(expected); !ok || existingBody != want {
 			return false
 		}
 	}
