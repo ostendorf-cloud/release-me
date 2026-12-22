@@ -1,22 +1,22 @@
 ---
 name: setup-release-me
 description: >-
-  Sets up release-me in a repository with no release tool yet: release-me.yaml and the release
-  workflow, the missing labels listed for the human, proven by release-me check and next. Use
-  when the user wants to set up, add or adopt release-me, or start releasing a repository with it.
+  Sets up release-me in a GitHub or GitLab repository with no release tool yet: release-me.yaml
+  and the release workflow or pipeline, proven by release-me check and next. Use when the user
+  wants to set up, add or adopt release-me, or start releasing a repository with it.
 ---
 
 # setup-release-me
 
 Give a repository a working **release-me** setup: one `release-me.yaml`, the labels it names,
-handed to the human to create, one release workflow, and a dry run proving the three agree.
+one release workflow or pipeline, and a `check` and `next` run proving they agree.
 Read the references at the pinned release, never `main`, and take them over the README, which
 only summarizes them:
 `https://github.com/ostendorf-cloud/release-me/blob/v<version>/docs/04.reference/1.configuration.md`
 for every
 `release-me.yaml` key and `.../docs/04.reference/3.github-action.md` for every action input and
-output. This skill
-decides which of them the repository needs.
+output. For GitLab, read `.../docs/02.guides/2.release-with-gitlab.md`. This skill decides
+which of them the repository needs.
 
 ## When to use
 
@@ -30,7 +30,11 @@ to release it with release-me. A repository on release-please goes to the
 
 Read the repository. Every row below comes from a command or a file, never from a guess.
 
-- Query the forge for the default branch and the allowed merge methods:
+- Determine the forge from `origin` first. GitHub follows this file. GitLab, also a self-hosted
+  instance whose host does not say so, follows [references/gitlab.md](references/gitlab.md)
+  wherever that file replaces a rule. Any other forge ends the run, because release-me supports
+  GitHub and GitLab only. When the host does not tell, ask the human.
+- On GitHub, query the default branch and the allowed merge methods:
 
   ```sh
   gh api graphql -F owner='{owner}' -F name='{repo}' --jq .data.repository -f query='
@@ -40,8 +44,6 @@ Read the repository. Every row below comes from a command or a file, never from 
 
   GraphQL, because the REST repository endpoint returns the merge fields only to a token with
   push access.
-
-  A repository off GitHub ends the run here: release-me releases through the GitHub API.
 - A `release-please-config.json` hands the run to the
   `migrate-release-please-to-release-me` skill, an optional call: where it is not installed,
   the run ends here and names the release-please setup as the reason. Any other release tool
@@ -55,7 +57,9 @@ Read the repository. Every row below comes from a command or a file, never from 
   at the root is the implicit main component and needs no `components` key.
 - Find the version to pin with
   `gh api repos/ostendorf-cloud/release-me/releases/latest --jq .tag_name`. Without a release,
-  a 404, there is nothing to pin, and the run ends with that finding.
+  a 404, there is nothing to pin, and the run ends with that finding. Without `gh`, read the
+  field `tag_name` of
+  `curl -fsSL https://api.github.com/repos/ostendorf-cloud/release-me/releases/latest`.
 
 Done when a survey table lists forge, merge methods, every component with its path, version
 file and tag scheme, and the pinned version, each row filled or marked absent.
@@ -83,9 +87,9 @@ Four choices belong to the human, so ask each once, recommendation first:
 - Pre-releases are wanted, or turned off with `alpha`, `beta` and `rc` set to `false` under
   `labels.prerelease`, so the repository needs only the pending and tagged labels. A type of
   another name, such as `next`, goes under `labels.prerelease` too, with its own label.
-- Use a GitHub App token (recommended: its release pull requests trigger checks and the
-  release commit is attributed to its bot) or the token of the repository,
-  `secrets.GITHUB_TOKEN`. The permissions follow the choice:
+- On GitHub (GitLab: see the reference file), use a GitHub App token (recommended: its release
+  pull requests trigger checks and the release commit is attributed to its bot) or the token of
+  the repository, `secrets.GITHUB_TOKEN`. The permissions follow the choice:
   - App: the App has `contents: write`, `pull-requests: write` and `issues: write`. The job has
     `contents: read` only.
   - `secrets.GITHUB_TOKEN`: the job has `contents: write`, `pull-requests: write` and
@@ -93,9 +97,9 @@ Four choices belong to the human, so ask each once, recommendation first:
 
 Everything else is derived:
 
-- **`changelog-source`** from the merge methods, first match wins: merge commits allowed, in
-  any combination, is `first-parent`; otherwise squash allowed, alone or beside rebase, is
-  `squash`; rebase only is `all`.
+- **`changelog-source`** from the merge methods (GitLab: see the reference file), first match
+  wins: merge commits allowed, in any combination, is `first-parent`; otherwise squash allowed,
+  alone or beside rebase, is `squash`; rebase only is `all`.
 - **`files`** per component from its version file: `package.json` with updater `json` and key
   `version`, `Chart.yaml` with `helm`, `Cargo.toml` with `toml` and key `package.version`,
   `pyproject.toml` with `toml` and key `project.version`, or `tool.poetry.version` where the
@@ -118,15 +122,17 @@ Done when every key the plan writes is either answered by the human or derived a
 
 ### 3. Plan, then write
 
-Show the complete `release-me.yaml`, the labels the repository lacks and the workflow, then
-write after confirmation:
+Show the complete `release-me.yaml`, the labels the repository lacks and the workflow or
+pipeline, then write after confirmation:
 
 - `release-me.yaml` at the repository root, carrying only keys that differ from the defaults.
 - The labels: every one `release-me.yaml` names, compared against
-  `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'`. Each missing one is listed
-  for the human to create. Labels are repository settings, and the skill creates none.
-- `.github/workflows/release.yaml` from `docs/04.reference/3.github-action.md`'s "Triggering the
-  workflow" section:
+  `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'` (GitLab: see the reference
+  file). List each missing one in the plan as a label release-me will create: `check` and `pr`
+  create it, because `labels.create-missing` defaults to `true`. When the human wants to create
+  the labels, write `labels.create-missing: false`, and the human creates them before step 4.
+- On GitHub (GitLab: see the reference file), `.github/workflows/release.yaml` from
+  `docs/04.reference/3.github-action.md`'s "Triggering the workflow" section:
   - `push` to the default branch plus `pull_request` with types `labeled` and `unlabeled`.
   - A job guard that lets a label run handle only release pull requests of the repository
     itself. Three conditions together: the head repository is the repository itself, the head
@@ -143,10 +149,12 @@ write after confirmation:
     as `if: steps.release.outputs.tags != ''`. The action step needs an `id` for that, and a
     separate job needs `tags` as a job output.
 
-Done when both files exist, the missing labels are handed over, the guard also checks the head
-repository and the `release-me/` branch prefix, the permissions match the chosen token, and the
-guard's label list equals the pending, tagged and pre-release labels in `release-me.yaml`, name
-for name, every one of a list.
+Done on GitLab as the reference file says, and its list of untried behavior was shown.
+
+Done on GitHub when both files exist, the missing labels were listed, the guard also checks the
+head repository and the `release-me/` branch prefix, the permissions match the chosen token,
+and the guard's label list equals the pending, tagged and pre-release labels in
+`release-me.yaml`, name for name, every one of a list.
 
 ### 4. Prove
 
@@ -157,8 +165,10 @@ mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me check
 mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me next
 ```
 
-- `check` passes. It needs the token in the environment. Without one locally, report that the
-  check is still open instead of calling the setup proven.
+- `check` creates every missing label in the repository, so run it only after the human
+  confirmed the plan.
+- `check` passes. It needs the token in the environment, `GITHUB_TOKEN` or `GITLAB_TOKEN`.
+  Without one locally, report that the check is still open instead of calling the setup proven.
 - `next` prints one line per component. A component with existing tags continues from its last
   one. One that reports its initial version despite such tags has the wrong prefix, and the run
   goes back to step 1.
@@ -168,6 +178,6 @@ Done when both outputs are shown to the human.
 ## Guardrails
 
 - Hand the change over uncommitted, and the human commits and pushes it.
-- Labels and other repository settings are reported, never changed: the human creates the
-  missing labels.
+- Repository settings are reported, never changed. The one exception is the missing labels that
+  `check` creates after the plan is confirmed.
 - Tags are release-me's from the first run on: the setup creates none.
