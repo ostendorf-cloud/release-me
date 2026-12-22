@@ -5,6 +5,9 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -13,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/release-me/internal/config"
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 	"github.com/ostendorf-cloud/release-me/internal/forge/forgetest"
+	"github.com/ostendorf-cloud/release-me/internal/workspace"
 )
 
 // nodeWorkspaceComponents is the "components" block of a pnpm workspace:
@@ -502,5 +506,131 @@ components:
 				t.Fatalf("profile dependency = %s, want %s", got, want)
 			}
 		})
+	}
+}
+
+func TestNodeWorkspaceUpdatesTheTargetOfALinkedManifest(t *testing.T) {
+	eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+		dir, origin, cfg := newNodeWorkspaceRepo(t, "release-pull-request: shared\nworkspaces: [node]\n")
+		runGit(t, dir, "config", "core.symlinks", symlinks)
+		writeFiles(t, dir, "chore: move the manifest of ui", map[string]string{
+			"manifests/ui.json": showBareFile(t, dir+"/.git", "HEAD", "packages/ui/package.json"),
+		})
+		commitLink(t, dir, "packages/ui/package.json", "../../manifests/ui.json")
+
+		var stdout bytes.Buffer
+		if err := doPR(t.Context(), dir, cfg, "", newPRFake(origin), discardLogger(), false, &stdout); err != nil {
+			t.Fatalf("doPR() error = %v", err)
+		}
+		got := showBareFile(t, origin, "release-me/main", "manifests/ui.json")
+		// The commit adding the link is a feature of ui.
+		for _, want := range []string{`"version": "0.9.0"`, `"@acme/core": "^1.3.0"`} {
+			if !strings.Contains(got, want) {
+				t.Errorf("manifests/ui.json = %q, want it to contain %q", got, want)
+			}
+		}
+		if got := gitOut(t, origin, "ls-tree", "release-me/main", "--", "packages/ui/package.json"); !strings.HasPrefix(got, "120000 ") {
+			t.Errorf("link replaced: %s", got)
+		}
+	})
+}
+
+// A manifest link that dangles or leaves the repository stops the run only
+// when the release writes the manifest or needs a value from it.
+func TestNodeWorkspaceLinkedManifestItCannotFollow(t *testing.T) {
+	// outside is a manifest next to the repository, so a relative link reaches it.
+	const dependsOnCore = `{"name": "@acme/extra", "version": "1.0.0", "dependencies": {"@acme/core": "^1.2.0"}}`
+	const standalone = `{"name": "@acme/extra", "version": "1.0.0"}`
+	for _, tc := range []struct {
+		name, listed, outside, wantErr string
+	}{
+		{name: "dangling link is warned about", listed: "docs/package.json"},
+		{name: "outside manifest nothing depends on is warned about", listed: "docs/package.json", outside: standalone},
+		{
+			name: "outside manifest the release writes", listed: "docs/package.json", outside: dependsOnCore,
+			wantErr: "component docs",
+		},
+		{
+			name: "outside manifest the release needs a value from", listed: "packages/core/package.json",
+			outside: `{"name": "@acme/core", "version": "1.2.0"}`, wantErr: "component core: workspace: packages/core/package.json",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+				dir, origin, cfg := newNodeWorkspaceRepo(t, "release-pull-request: shared\nworkspaces: [node]\n")
+				runGit(t, dir, "config", "core.symlinks", symlinks)
+				// No configured updater writes the linked manifest itself.
+				for name, comp := range cfg.Components {
+					if comp.Path+"/package.json" == tc.listed {
+						comp.Files = nil
+						cfg.Components[name] = comp
+					}
+				}
+				outside := filepath.Base(dir) + "-manifest.json"
+				if tc.outside != "" {
+					path := filepath.Join(filepath.Dir(dir), outside)
+					if err := os.WriteFile(path, []byte(tc.outside), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = os.Remove(path) })
+				}
+				up := strings.Repeat("../", strings.Count(tc.listed, "/")+1)
+				commitLink(t, dir, tc.listed, up+outside)
+				writeFiles(t, dir, "fix(core): round the currency", map[string]string{"packages/core/round.ts": "export {}\n"})
+
+				var stdout, logs bytes.Buffer
+				logger := slog.New(slog.NewTextHandler(&logs, nil))
+				err := doPR(t.Context(), dir, cfg, "", newPRFake(origin), logger, false, &stdout)
+				if tc.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantErr) ||
+						!strings.Contains(err.Error(), "symlink target escapes the repository") {
+						t.Fatalf("doPR() error = %v, want a refusal naming %q", err, tc.wantErr)
+					}
+					if bareRefExists(t, origin, "refs/heads/release-me/main") {
+						t.Fatal("release branch written")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("doPR() error = %v", err)
+				}
+				if !strings.Contains(logs.String(), "path="+tc.listed) {
+					t.Errorf("logs = %q, want a warning naming %s", logs.String(), tc.listed)
+				}
+			})
+		})
+	}
+}
+
+// A linked directory without a manifest of a package manager is no member of
+// its workspace, and nothing to warn about.
+func TestWorkspaceSkipsAMissingManifestBelowALinkedDirectory(t *testing.T) {
+	eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+		dir, _, cfg := newNodeWorkspaceRepo(t, "release-pull-request: shared\nworkspaces: [cargo]\n")
+		runGit(t, dir, "config", "core.symlinks", symlinks)
+		commitLink(t, dir, "current", "packages/ui")
+
+		manifests, err := readWorkspace(t.Context(), dir, cfg, []config.ResolvedComponent{{Name: "ui", Path: "current"}})
+		if err != nil || len(manifests) != 0 {
+			t.Fatalf("readWorkspace() = %+v, %v, want no manifest", manifests, err)
+		}
+	})
+}
+
+func TestRefusedCargoWorkspaceRootStopsAnInheritedDependency(t *testing.T) {
+	manifests := []workspaceManifest{{
+		member: workspace.Member{Manager: workspace.Cargo, Package: workspace.Package{
+			WorkspaceAliases: map[string]string{"engine": "acme-core"},
+		}},
+		path:    "Cargo.toml",
+		refused: errors.New("symlink target escapes the repository"),
+	}}
+	link := workspace.Link{Dependent: "cli", Dependency: "core", Manager: workspace.Cargo, Name: "acme-core"}
+	if err := refusedManifest(manifests, link); err == nil || !strings.Contains(err.Error(), "workspace root: workspace: Cargo.toml") {
+		t.Fatalf("refusedManifest() = %v, want the refusal of the workspace root", err)
+	}
+	link.Name = "acme-utils"
+	if err := refusedManifest(manifests, link); err != nil {
+		t.Fatalf("refusedManifest() = %v, want none for a dependency the root does not name", err)
 	}
 }

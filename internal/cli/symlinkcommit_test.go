@@ -126,3 +126,170 @@ func TestAPIReleaseCommitWritesASymlinkAndItsTargetOnce(t *testing.T) {
 		t.Fatalf("files = %+v, want internal/VERSION once", f.CommitBranchCalls[0].Commit.Files)
 	}
 }
+
+// commitLink commits a symlink at path without os.Symlink and checks it out
+// as core.symlinks says: false leaves a plain file holding the target.
+func commitLink(t *testing.T, dir, path, target string) {
+	t.Helper()
+	blob := filepath.Join(t.TempDir(), "link")
+	if err := os.WriteFile(blob, []byte(target), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sha := gitOut(t, dir, "hash-object", "-w", "--no-filters", blob)
+	// A path already in the checkout gives way to the link.
+	if err := os.RemoveAll(filepath.Join(dir, path)); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "rm", "-rq", "--cached", "--ignore-unmatch", path)
+	runGit(t, dir, "update-index", "--add", "--cacheinfo", "120000,"+sha+","+path)
+	runGit(t, dir, "commit", "-qm", "feat: add link "+path)
+	runGit(t, dir, "checkout", "--", path)
+}
+
+// eachSymlinkSetting runs test with core.symlinks true and false.
+func eachSymlinkSetting(t *testing.T, test func(t *testing.T, symlinks string)) {
+	t.Helper()
+	for _, symlinks := range []string{"true", "false"} {
+		t.Run("core.symlinks="+symlinks, func(t *testing.T) { test(t, symlinks) })
+	}
+}
+
+func TestReleaseCommitFollowsLinkedReleaseFiles(t *testing.T) {
+	const versionFile, bumped = "VERSION=0.0.1 # release-me: version\n", "VERSION=0.1.0 # release-me: version\n"
+	for _, tc := range []struct {
+		name, listed, updater, target, content, want string
+		links                                        [][2]string
+		executable                                   bool
+	}{
+		{
+			name: "marker updater", listed: "VERSION", updater: "marker", links: [][2]string{{"VERSION", "internal/VERSION"}},
+			target: "internal/VERSION", content: versionFile, want: bumped,
+		},
+		{
+			name: "plain updater", listed: "VERSION", updater: "plain", links: [][2]string{{"VERSION", "internal/VERSION"}},
+			target: "internal/VERSION", content: "0.0.1\n", want: "0.1.0\n",
+		},
+		{
+			name: "changelog", listed: "CHANGELOG.md", links: [][2]string{{"CHANGELOG.md", "internal/CHANGELOG.md"}},
+			target: "internal/CHANGELOG.md", content: "# Changelog\n\nolder entries\n", want: "older entries",
+		},
+		{
+			name: "executable target", listed: "VERSION", updater: "marker", links: [][2]string{{"VERSION", "internal/VERSION"}},
+			target: "internal/VERSION", content: versionFile, want: bumped, executable: true,
+		},
+		{
+			name: "link to a link", listed: "VERSION", updater: "marker",
+			links:  [][2]string{{"VERSION", "current"}, {"current", "internal/VERSION"}},
+			target: "internal/VERSION", content: versionFile, want: bumped,
+		},
+		{
+			name: "file below a linked directory", listed: "current/VERSION", updater: "marker",
+			links: [][2]string{{"current", "internal"}}, target: "internal/VERSION", content: versionFile, want: bumped,
+		},
+		{
+			name: "target with dot dot", listed: "meta/VERSION", updater: "marker",
+			links: [][2]string{{"meta/VERSION", "../internal/VERSION"}}, target: "internal/VERSION", content: versionFile, want: bumped,
+		},
+		{
+			// As text, "current/../VERSION" is the VERSION at the root.
+			name: "dot dot behind a linked directory", listed: "VERSION", updater: "marker",
+			links:  [][2]string{{"current", "internal/deep"}, {"VERSION", "current/../VERSION"}},
+			target: "internal/VERSION", content: versionFile, want: bumped,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+				dir, remote := newPRRepo(t)
+				runGit(t, dir, "config", "core.symlinks", symlinks)
+				writeFiles(t, dir, "chore: add the release file", map[string]string{
+					tc.target: tc.content, "internal/deep/keep": "keep\n",
+				})
+				if tc.executable {
+					runGit(t, dir, "update-index", "--chmod=+x", tc.target)
+					runGit(t, dir, "commit", "-qm", "chore: make executable")
+				}
+				for _, link := range tc.links {
+					commitLink(t, dir, link[0], link[1])
+				}
+				cfg := config.Default()
+				if tc.updater != "" {
+					cfg.Files = []config.File{{Path: tc.listed, Updater: tc.updater}}
+				}
+				var out bytes.Buffer
+				if err := doPR(t.Context(), dir, cfg, "", newPRFake(remote), discardLogger(), false, &out); err != nil {
+					t.Fatal(err)
+				}
+				for _, link := range tc.links {
+					if got := gitOut(t, remote, "ls-tree", "release-me/main", "--", link[0]); !strings.HasPrefix(got, "120000 ") {
+						t.Errorf("link %s replaced: %s", link[0], got)
+					}
+					if got := showBareFile(t, remote, "release-me/main", link[0]); got != link[1] {
+						t.Errorf("link %s = %q, want %q", link[0], got, link[1])
+					}
+				}
+				got := showBareFile(t, remote, "release-me/main", tc.target)
+				if tc.updater == "" {
+					if !strings.Contains(got, "0.1.0") || !strings.Contains(got, tc.want) {
+						t.Errorf("changelog = %q, want the new section above the old ones", got)
+					}
+				} else if got != tc.want {
+					t.Errorf("target = %q, want %q", got, tc.want)
+				}
+				mode := "100644 "
+				if tc.executable {
+					mode = "100755 "
+				}
+				if got := gitOut(t, remote, "ls-tree", "release-me/main", "--", tc.target); !strings.HasPrefix(got, mode) {
+					t.Errorf("target mode: %s", got)
+				}
+			})
+		})
+	}
+}
+
+func TestReleaseRefusesALinkItCannotFollowSafely(t *testing.T) {
+	const escapes, untracked = "symlink target escapes the repository", "is not a tracked regular file"
+	for _, tc := range []struct{ name, listed, target, want string }{
+		{name: "absolute target", listed: "VERSION", target: "/etc/version", want: escapes + ": /etc/version"},
+		{name: "target outside the repository", listed: "VERSION", target: "../outside-version", want: escapes},
+		{name: "missing target", listed: "VERSION", target: "internal/gone", want: "internal/gone " + untracked},
+		{name: "dot dot behind a missing directory", listed: "VERSION", target: "gone/../internal/VERSION", want: untracked},
+		{name: "directory as target", listed: "VERSION", target: "internal", want: "internal " + untracked},
+		{name: "path through a file", listed: "VERSION", target: "internal/VERSION/x", want: "internal/VERSION is not a directory"},
+		{name: "loop", listed: "VERSION", target: "VERSION", want: "a loop"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+				dir, remote := newPRRepo(t)
+				runGit(t, dir, "config", "core.symlinks", symlinks)
+				writeFiles(t, dir, "chore: add version", map[string]string{"internal/VERSION": "0.0.1\n"})
+				commitLink(t, dir, tc.listed, tc.target)
+				cfg := config.Default()
+				cfg.Files = []config.File{{Path: tc.listed, Updater: "plain"}}
+				var out bytes.Buffer
+				err := doPR(t.Context(), dir, cfg, "", newPRFake(remote), discardLogger(), false, &out)
+				if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "release file "+tc.listed) {
+					t.Fatalf("doPR() error = %v, want one naming %s and %q", err, tc.listed, tc.want)
+				}
+				if bareRefExists(t, remote, "refs/heads/release-me/main") {
+					t.Fatal("release branch written")
+				}
+			})
+		})
+	}
+}
+
+func TestReleaseCreatesAMissingChangelog(t *testing.T) {
+	eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+		dir, remote := newPRRepo(t)
+		runGit(t, dir, "config", "core.symlinks", symlinks)
+		writeAndCommit(t, dir, "main.go", "package main\n", "feat: add the command")
+		var out bytes.Buffer
+		if err := doPR(t.Context(), dir, config.Default(), "", newPRFake(remote), discardLogger(), false, &out); err != nil {
+			t.Fatal(err)
+		}
+		if got := showBareFile(t, remote, "release-me/main", "CHANGELOG.md"); !strings.Contains(got, "add the command") {
+			t.Errorf("CHANGELOG.md = %q", got)
+		}
+	})
+}

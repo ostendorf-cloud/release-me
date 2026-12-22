@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	stdpath "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -430,11 +432,14 @@ func doPRLocked(
 			all = append(all, m.comp)
 			versions[m.comp.Name] = versionStr
 		}
-		manifests, err := readWorkspace(dir, cfg, all)
+		manifests, err := readWorkspace(ctx, dir, cfg, all)
 		if err != nil {
 			return err
 		}
-		depFiles, depEntries = workspaceUpdates(cfg, manifests, versions, logger)
+		depFiles, depEntries, err = workspaceUpdates(cfg, manifests, versions, logger)
+		if err != nil {
+			return err
+		}
 	}
 
 	changelogs := make([]changelogUpdate, 0, len(members))
@@ -1060,11 +1065,11 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 }
 
 // readStored returns the bytes the repository stores for path at HEAD of the
-// worktree tmp, after following symlinks as releaseFileTarget does. It reads
-// the blob, never the checked out file: core.autocrlf, core.eol and an eol
-// attribute change the file on disk, and the release commit must carry what the
-// repository stores plus release-me's own edit. exists is false for a path
-// HEAD does not track.
+// worktree tmp, after following the symlinks of that tree as
+// releaseFileTarget does. It reads the blob, never the checked out file:
+// core.autocrlf, core.eol and an eol attribute change the file on disk, and
+// the release commit must carry what the repository stores plus release-me's
+// own edit. exists is false for a path HEAD does not track.
 func readStored(ctx context.Context, tmp, path string) (content string, exists bool, err error) {
 	target, err := releaseFileTarget(ctx, tmp, path)
 	if err != nil {
@@ -1504,56 +1509,138 @@ func warnUnsigned(ctx context.Context, f forge.Forge, owner, repoName, branch, s
 		"branch", branch, "commit", sha, "reason", sig.Reason)
 }
 
-// releaseFileTarget follows symlinks as the worktree writer does, while
-// refusing to replace a link or write outside the scratch repository.
+// maxSymlinks is how many links releaseFileTarget follows for one path, the
+// limit Linux uses, before it takes them for a loop.
+const maxSymlinks = 40
+
+// pathRefusal is releaseFileTarget's refusal of a path it cannot follow
+// safely. It carries what readWorkspace needs to read such a manifest from
+// the checkout nonetheless.
+type pathRefusal struct {
+	reason string
+	// link is set when a symlink led to the refusal.
+	link bool
+	// rest is where the walk stopped, relative to the repository root or
+	// absolute, not cleaned, so the operating system resolves it the way it
+	// resolves the links themselves. It is empty for a loop.
+	rest string
+	// absent is set when no link target is missing, only a file of the listed
+	// path below a linked directory.
+	absent bool
+}
+
+func (r *pathRefusal) Error() string { return r.reason }
+
+// releaseFileTarget returns the path a release file stands for in the tree
+// of HEAD in dir, following symlinks there and never on disk, so that the
+// result does not depend on core.symlinks. A path HEAD does not track and
+// that crosses no link is returned as it is. A link that does not end at a
+// tracked regular file of the repository is refused with a *pathRefusal.
 func releaseFileTarget(ctx context.Context, dir, path string) (string, error) {
-	dir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", fmt.Errorf("resolve release file %s: %w", path, err)
-	}
-	candidate := filepath.Join(dir, filepath.FromSlash(path))
-	ancestor := candidate
-	var suffix []string
-	for {
-		_, err := os.Lstat(ancestor)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("resolve release file %s: %w", path, err)
-		}
-		suffix = append(suffix, filepath.Base(ancestor))
-		next := filepath.Dir(ancestor)
-		if next == ancestor {
-			return "", fmt.Errorf("resolve release file %s: %w", path, err)
-		}
-		ancestor = next
-	}
-	real, err := filepath.EvalSymlinks(ancestor)
-	if err != nil {
-		return "", fmt.Errorf("resolve release file %s: %w", path, err)
-	}
-	for i := len(suffix) - 1; i >= 0; i-- {
-		real = filepath.Join(real, suffix[i])
-	}
-	rel, err := filepath.Rel(dir, real)
-	if err != nil {
-		return "", fmt.Errorf("resolve release file %s: %w", path, err)
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("release file %s: symlink target escapes the repository", path)
-	}
-	target := filepath.ToSlash(rel)
-	if target != path {
-		entry, err := gitOutput(ctx, dir, "ls-tree", "HEAD", "--", target)
+	listed := stdpath.Clean(filepath.ToSlash(path))
+	// ls-tree does not look through links: a regular file has none on its way.
+	if listed != "." {
+		mode, err := treeMode(ctx, dir, listed)
 		if err != nil {
-			return "", fmt.Errorf("release file %s: read symlink target: %w", path, err)
+			return "", fmt.Errorf("resolve release file %s: %w", path, err)
 		}
-		if !strings.HasPrefix(entry, "100644 ") && !strings.HasPrefix(entry, "100755 ") {
-			return "", fmt.Errorf("release file %s: symlink target %s is not a tracked regular file", path, target)
+		if isRegularMode(mode) {
+			return listed, nil
 		}
+	}
+
+	var reached []string
+	rest := strings.Split(listed, "/")
+	// own counts the components at the end of rest that come from path, not
+	// from a link target.
+	own, links, mode := len(rest), 0, modeDir
+	refuse := func(absent bool, at []string, format string, args ...any) error {
+		return &pathRefusal{
+			reason: fmt.Sprintf("release file %s: ", path) + fmt.Sprintf(format, args...),
+			link:   links > 0, rest: strings.Join(at, "/"), absent: absent,
+		}
+	}
+	for len(rest) > 0 {
+		name, fromPath := rest[0], len(rest) <= own
+		rest = rest[1:]
+		own = min(own, len(rest))
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			if len(reached) == 0 {
+				return "", refuse(false, append([]string{".."}, rest...), "symlink target escapes the repository")
+			}
+			reached, mode = reached[:len(reached)-1], modeDir
+			continue
+		}
+		reached = append(reached, name)
+		current := strings.Join(reached, "/")
+		var err error
+		if mode, err = treeMode(ctx, dir, current); err != nil {
+			return "", fmt.Errorf("resolve release file %s: %w", path, err)
+		}
+		switch {
+		case mode == modeDir:
+		case mode == modeSymlink:
+			links++
+			if links > maxSymlinks {
+				return "", refuse(false, nil, "more than %d symlinks at %s, a loop", maxSymlinks, current)
+			}
+			target, ok := gitShowFile(ctx, dir, "HEAD", current)
+			if !ok {
+				return "", fmt.Errorf("resolve release file %s: read symlink %s", path, current)
+			}
+			if strings.HasPrefix(target, "/") || filepath.IsAbs(target) {
+				return "", refuse(false, append([]string{target}, rest...),
+					"symlink target escapes the repository: %s is an absolute path", target)
+			}
+			reached = reached[:len(reached)-1]
+			rest = append(strings.Split(target, "/"), rest...)
+		case mode == "":
+			if links == 0 {
+				return listed, nil
+			}
+			missing := slices.Concat(reached, rest)
+			return "", refuse(fromPath, missing,
+				"symlink target %s is not a tracked regular file", strings.Join(missing, "/"))
+		case len(rest) > 0:
+			// A file or a submodule with more of the path below it: a commit
+			// there would replace the entry.
+			below := slices.Concat(reached, rest)
+			return "", refuse(false, below,
+				"symlink target %s is not a tracked regular file: %s is not a directory",
+				strings.Join(below, "/"), current)
+		}
+	}
+	if links == 0 {
+		return listed, nil
+	}
+	target := strings.Join(reached, "/")
+	if !isRegularMode(mode) {
+		return "", refuse(false, reached, "symlink target %s is not a tracked regular file", cmp.Or(target, "."))
 	}
 	return target, nil
+}
+
+// The modes git ls-tree reports for a directory and a symlink.
+const (
+	modeDir     = "040000"
+	modeSymlink = "120000"
+)
+
+// isRegularMode reports whether mode is that of a regular file.
+func isRegularMode(mode string) bool { return mode == "100644" || mode == "100755" }
+
+// treeMode returns the mode of the entry at path in the tree of HEAD in dir,
+// "" when HEAD does not track it.
+func treeMode(ctx context.Context, dir, path string) (string, error) {
+	out, err := gitOutput(ctx, dir, "ls-tree", "--full-tree", "HEAD", "--", path)
+	if err != nil {
+		return "", err
+	}
+	mode, _, _ := strings.Cut(out, " ")
+	return mode, nil
 }
 
 // executableAt reports whether path is tracked as an executable file at
