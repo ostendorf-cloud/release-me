@@ -53,7 +53,8 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 
 // doRelease tags, releases and swaps the label of every merged release pull
 // request carrying the pending label, for every component component
-// resolves to. With "delete-release-branch" on, it then deletes every
+// resolves to. Only a pull request merged into the base branch, see
+// resolveBaseBranch, is released. With "delete-release-branch" on, it then deletes every
 // release branch a pull request was released from, even when a later
 // component failed: released only holds a branch once every tag and
 // release of its pull requests succeeded.
@@ -72,14 +73,19 @@ func doRelease(ctx context.Context, dir string, cfg config.Config, component str
 		PreRelease: preReleaseLabelsByType(cfg.Labels),
 	}
 
+	base, err := resolveBaseBranch(ctx, f, dir, owner, repoName)
+	if err != nil {
+		return err
+	}
+
 	released := releasedBranches{}
 	switch {
 	case cfg.Versioning == config.VersioningLocked:
-		err = doReleaseLocked(ctx, cfg, owner, repoName, f, labels, dryRun, logger, stdout, released)
+		err = doReleaseLocked(ctx, cfg, owner, repoName, base, f, labels, dryRun, logger, stdout, released)
 	case sharedOutsideLocked(cfg):
-		err = doReleaseShared(ctx, dir, cfg, owner, repoName, f, labels, dryRun, logger, stdout, released)
+		err = doReleaseShared(ctx, dir, cfg, owner, repoName, base, f, labels, dryRun, logger, stdout, released)
 	default:
-		err = doReleasePerComponent(ctx, cfg, components, owner, repoName, f, labels, dryRun, logger, stdout, released)
+		err = doReleasePerComponent(ctx, cfg, components, owner, repoName, base, f, labels, dryRun, logger, stdout, released)
 	}
 	if cfg.DeleteReleaseBranch {
 		deleteReleaseBranches(ctx, dir, f, owner, repoName, released, dryRun, logger, stdout)
@@ -90,7 +96,8 @@ func doRelease(ctx context.Context, dir string, cfg config.Config, component str
 // doReleasePerComponent tags and releases every merged, pending-labeled
 // pull request on each component's own release branch.
 func doReleasePerComponent(
-	ctx context.Context, cfg config.Config, components []config.ResolvedComponent, owner, repoName string, f forge.Forge,
+	ctx context.Context, cfg config.Config, components []config.ResolvedComponent, owner, repoName, base string,
+	f forge.Forge,
 	labels tagrelease.Labels, dryRun bool, logger *slog.Logger, stdout io.Writer, released releasedBranches,
 ) error {
 	multi := len(components) > 1
@@ -99,7 +106,7 @@ func doReleasePerComponent(
 		rc := releaseComponent(comp)
 		rc.Titles = cfg.TitlePatterns()
 		results, err := tagrelease.Run(
-			ctx, f, owner, repoName, rc, labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger,
+			ctx, f, owner, repoName, base, rc, labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger,
 		)
 		if err != nil {
 			return fmt.Errorf("release-me: %w", err)
@@ -111,6 +118,10 @@ func doReleasePerComponent(
 		// shared sweep, nothing here first checks that the branch exists.
 		released.add(comp.Branch, results)
 		for _, r := range results {
+			if r.Refused {
+				fmt.Fprintln(stdout, r.Message)
+				continue
+			}
 			any = true
 			printLine(stdout, comp.Name, multi, r.Message)
 			if r.MajorTagMessage != "" {
@@ -142,7 +153,7 @@ func releaseComponent(comp config.ResolvedComponent) tagrelease.Component {
 // pending-labeled pull request on branch "release-me/main" releases every
 // component at once, the same merge commit and version for each.
 func doReleaseLocked(
-	ctx context.Context, cfg config.Config, owner, repoName string, f forge.Forge, labels tagrelease.Labels, dryRun bool, logger *slog.Logger,
+	ctx context.Context, cfg config.Config, owner, repoName, base string, f forge.Forge, labels tagrelease.Labels, dryRun bool, logger *slog.Logger,
 	stdout io.Writer, released releasedBranches,
 ) error {
 	resolved := cfg.Resolve()
@@ -152,7 +163,7 @@ func doReleaseLocked(
 	}
 	branch := resolved[0].Branch
 
-	results, err := tagrelease.RunLocked(ctx, f, owner, repoName, branch, comps, cfg.SharedTitlePatterns(), labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger)
+	results, err := tagrelease.RunLocked(ctx, f, owner, repoName, branch, base, comps, cfg.SharedTitlePatterns(), labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger)
 	if err != nil {
 		return fmt.Errorf("release-me: %w", err)
 	}
@@ -163,6 +174,10 @@ func doReleaseLocked(
 	multi := len(resolved) > 1
 	any := false
 	for _, r := range results {
+		if r.Refused {
+			fmt.Fprintln(stdout, r.Message)
+			continue
+		}
 		any = true
 		printLine(stdout, r.Name, multi, r.Message)
 		if r.MajorTagMessage != "" {
@@ -197,7 +212,7 @@ func doReleaseLocked(
 // and that lookup still finds it once the branch is deleted. Only the
 // sweep's own "git ls-remote" check depends on the branch.
 func doReleaseShared(
-	ctx context.Context, dir string, cfg config.Config, owner, repoName string, f forge.Forge, labels tagrelease.Labels,
+	ctx context.Context, dir string, cfg config.Config, owner, repoName, base string, f forge.Forge, labels tagrelease.Labels,
 	dryRun bool, logger *slog.Logger, stdout io.Writer, released releasedBranches,
 ) error {
 	resolved := cfg.Resolve()
@@ -207,7 +222,7 @@ func doReleaseShared(
 		comps = append(comps, releaseComponent(comp))
 	}
 
-	results, err := tagrelease.RunShared(ctx, f, owner, repoName, branch, comps, cfg.SharedTitlePatterns(), labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger)
+	results, err := tagrelease.RunShared(ctx, f, owner, repoName, branch, base, comps, cfg.SharedTitlePatterns(), labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger)
 	if err != nil {
 		return fmt.Errorf("release-me: %w", err)
 	}
@@ -228,7 +243,7 @@ func doReleaseShared(
 		}
 		comp.Branch = own
 		comp.Titles = cfg.TitlePatterns()
-		leftover, err := tagrelease.Run(ctx, f, owner, repoName, comp, labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger)
+		leftover, err := tagrelease.Run(ctx, f, owner, repoName, base, comp, labels, cfg.GitHubReleaseDraftUntilAssetsAttach, dryRun, logger)
 		if err != nil {
 			return fmt.Errorf("release-me: %w", err)
 		}
@@ -243,16 +258,21 @@ func doReleaseShared(
 		results = append(results, leftover...)
 	}
 
-	if len(results) == 0 {
-		fmt.Fprintln(stdout, "nothing to release")
-		return nil
-	}
+	any := false
 	for _, r := range results {
+		if r.Refused {
+			fmt.Fprintln(stdout, r.Message)
+			continue
+		}
+		any = true
 		printLine(stdout, r.Name, true, r.Message)
 		if r.MajorTagMessage != "" {
 			printLine(stdout, r.Name, true, r.MajorTagMessage)
 		}
 		reportReleased(ctx, stdout, dryRun, r)
+	}
+	if !any {
+		fmt.Fprintln(stdout, "nothing to release")
 	}
 	return nil
 }

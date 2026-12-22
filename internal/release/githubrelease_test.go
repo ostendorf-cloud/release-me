@@ -18,18 +18,18 @@ import (
 type releaseRun func(f *forgetest.Fake, comps []release.Component, draftUntilAssetsAttach, dryRun bool) ([]release.Result, error)
 
 func runOwn(f *forgetest.Fake, comps []release.Component, draftUntilAssetsAttach, dryRun bool) ([]release.Result, error) {
-	return release.Run(context.Background(), f, "owner", "repo", comps[0], testLabels, draftUntilAssetsAttach, dryRun, discardLogger())
+	return release.Run(context.Background(), f, "owner", "repo", "main", comps[0], testLabels, draftUntilAssetsAttach, dryRun, discardLogger())
 }
 
 func runLocked(f *forgetest.Fake, comps []release.Component, draftUntilAssetsAttach, dryRun bool) ([]release.Result, error) {
 	return release.RunLocked(
-		context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, draftUntilAssetsAttach, dryRun, discardLogger(),
+		context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, draftUntilAssetsAttach, dryRun, discardLogger(),
 	)
 }
 
 func runShared(f *forgetest.Fake, comps []release.Component, draftUntilAssetsAttach, dryRun bool) ([]release.Result, error) {
 	return release.RunShared(
-		context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, draftUntilAssetsAttach, dryRun, discardLogger(),
+		context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, draftUntilAssetsAttach, dryRun, discardLogger(),
 	)
 }
 

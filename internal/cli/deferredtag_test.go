@@ -270,7 +270,7 @@ func TestReleaseDeferralOnlyChecksTheNewestMergedTaggedPullRequest(t *testing.T)
 			}}
 			cfg := config.Default()
 			cfg.ForceTagCreation, cfg.GitHubReleaseDraftUntilAssetsAttach = false, true
-			deferral, err := mergedReleaseDeferral(t.Context(), f, "owner", "repo", mainBranch, cfg, discardLogger())
+			deferral, err := mergedReleaseDeferral(t.Context(), f, "owner", "repo", mainBranch, "main", cfg, discardLogger())
 			if err != nil || deferral != "" {
 				t.Fatalf("deferral = %q, %v; want empty, nil", deferral, err)
 			}

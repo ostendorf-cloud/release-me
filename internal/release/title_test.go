@@ -50,7 +50,7 @@ func TestRunReadsTheVersionWithTheConfiguredTitlePatternOrTheDefault(t *testing.
 				Titles: mustTitlePatterns(t, "chore(${branch}): release ${component} ${version}", releasepr.TitlePerComponent),
 			}
 
-			results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+			results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -73,7 +73,7 @@ func TestRunRefusesACustomTitleNamingADifferentComponent(t *testing.T) {
 		Name: "frontend", Branch: "release-me/frontend", TagPrefix: "frontend/v", Multi: true,
 		Titles: mustTitlePatterns(t, "chore(${branch}): release ${component} ${version}", releasepr.TitlePerComponent),
 	}
-	if _, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger()); err == nil {
+	if _, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger()); err == nil {
 		t.Fatal("Run() error = nil, want an error naming the mismatched title")
 	}
 }
@@ -124,7 +124,7 @@ func TestRunSharedAndRunLockedReadTheConfiguredTitlePatternOrTheDefault(t *testi
 				run = release.RunLocked
 			}
 			patterns := mustTitlePatterns(t, tc.pattern, tc.kind)
-			if _, err := run(context.Background(), f, "owner", "repo", "release-me/main", comps, patterns, testLabels, false, false, discardLogger()); err != nil {
+			if _, err := run(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, patterns, testLabels, false, false, discardLogger()); err != nil {
 				t.Fatalf("run() error = %v", err)
 			}
 			var tags []string
@@ -156,7 +156,7 @@ func TestRunReadsAPullRequestTitledWithAPreviousPattern(t *testing.T) {
 		Name: "frontend", Branch: "release-me/frontend", TagPrefix: "frontend/v", Multi: true,
 		Titles: mustTitlePatterns(t, "ship(${component}): ${version}", releasepr.TitlePerComponent),
 	}
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}

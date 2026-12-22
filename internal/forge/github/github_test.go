@@ -179,7 +179,8 @@ func TestPullRequestsListedMergeTimestampDrivesRelease(t *testing.T) {
 			"labels": [{"name": "release: pending"}, {"name": "release: rc"}],
 			"html_url": "https://github.com/owner/repo/pull/19",
 			"merged_at": "2026-01-02T03:04:05Z",
-			"head": {"sha": "cafefeed"}
+			"head": {"sha": "cafefeed"},
+			"base": {"ref": "main"}
 		}]`)
 	})
 	mux.HandleFunc("/api/v3/repos/owner/repo/pulls/19", func(w http.ResponseWriter, _ *http.Request) {
@@ -212,7 +213,7 @@ func TestPullRequestsListedMergeTimestampDrivesRelease(t *testing.T) {
 		PreRelease: map[string]string{"alpha": "release: alpha", "beta": "release: beta", "rc": "release: rc"},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, labels, false, false, slog.New(slog.DiscardHandler))
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, labels, false, false, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("release.Run() error = %v", err)
 	}

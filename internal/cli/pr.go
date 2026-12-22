@@ -197,7 +197,7 @@ func doPRComponent(
 	}
 
 	if existing == nil {
-		deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, comp.Branch, cfg, logger)
+		deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, comp.Branch, base, cfg, logger)
 		if err != nil {
 			return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 		}
@@ -380,7 +380,7 @@ func doPRLocked(
 	}
 
 	if existing == nil {
-		deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, branch, cfg, logger)
+		deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, branch, base, cfg, logger)
 		if err != nil {
 			return fmt.Errorf("release-me: locked family: %w", err)
 		}
@@ -620,6 +620,9 @@ func lockedPreReleaseEntries(
 // every component with ForceTagCreation on before it makes a single forge
 // call.
 //
+// Only a pull request merged into base counts: release tags no other one,
+// see tagrelease.MergedInto.
+//
 // The pending labels signal a release already decided, not yet tagged.
 // doRelease recognizes the exact same pull request by the exact same
 // signal to tag it, so as long as it still carries the label, nothing else
@@ -635,7 +638,7 @@ func lockedPreReleaseEntries(
 // stays blind to that tag until the next checkout. Recognizing the
 // merged, still pending pull request directly, the same way doRelease
 // already does, needs no local git state at all.
-func mergedReleaseDeferral(ctx context.Context, f forge.Forge, owner, repoName, branch string, cfg config.Config, logger *slog.Logger) (string, error) {
+func mergedReleaseDeferral(ctx context.Context, f forge.Forge, owner, repoName, branch, base string, cfg config.Config, logger *slog.Logger) (string, error) {
 	closed, err := f.PullRequests(ctx, owner, repoName, branch, "closed")
 	if err != nil {
 		return "", fmt.Errorf("list closed pull requests on %s: %w", branch, err)
@@ -643,6 +646,13 @@ func mergedReleaseDeferral(ctx context.Context, f forge.Forge, owner, repoName, 
 	var newestTagged *forge.PullRequest
 	for _, pr := range closed {
 		if !pr.Merged {
+			continue
+		}
+		// release refuses this one, so it keeps its labels for good and
+		// must not hold back the next release pull request.
+		if !tagrelease.MergedInto(pr, base) {
+			logger.Debug("merged pull request targets another branch, ignoring it",
+				"head", branch, "number", pr.Number, "target", pr.TargetBranch, "base", base)
 			continue
 		}
 		if tagrelease.HasAll(pr.Labels, cfg.Labels.Pending) {

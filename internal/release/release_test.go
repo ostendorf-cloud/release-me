@@ -80,7 +80,7 @@ func TestRunTagsReleasesAndSwapsTheLabel(t *testing.T) {
 		PRLabels:     map[int][]string{9: {"release: pending"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -124,7 +124,7 @@ func TestRunDraftsTheReleaseWhenDraftUntilAssetsAttachIsOn(t *testing.T) {
 		PRLabels:     map[int][]string{9: {"release: pending"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, true, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -148,7 +148,7 @@ func TestRunStillReleasesAndSwapsTheLabelWhenTheTagAlreadyExists(t *testing.T) {
 		PRLabels:     map[int][]string{9: {"release: pending"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -178,7 +178,7 @@ func TestRunToleratesAReleaseThatAlreadyExistsTooWhenTheTagDoes(t *testing.T) {
 		PRLabels:         map[int][]string{9: {"release: pending"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -209,7 +209,7 @@ func TestRunFailsLoudlyWhenCreateReleaseReturnsANonRecoverableError(t *testing.T
 		CreateReleaseErrs: map[string]error{"v0.2.0": releaseErr},
 	}
 
-	_, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	_, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if !errors.Is(err, releaseErr) {
 		t.Fatalf("Run() error = %v, want it to wrap %v", err, releaseErr)
 	}
@@ -249,7 +249,7 @@ func TestRunDoesNotDraftASecondReleaseWhenTheLabelSwapFailedAfterTheFirstDraft(t
 
 	// First run: CreateRelease drafts the release, but the label swap that
 	// was meant to follow fails, so the pull request stays Pending.
-	_, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, true, false, discardLogger())
+	_, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, true, false, discardLogger())
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("first Run() error = %v, want it to wrap %v", err, wantErr)
 	}
@@ -263,7 +263,7 @@ func TestRunDoesNotDraftASecondReleaseWhenTheLabelSwapFailedAfterTheFirstDraft(t
 	// Second run: the pull request is still Pending, so Run re-enters
 	// releaseOne for it. SetLabels now succeeds.
 	f.SetLabelsErr = nil
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, true, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("second Run() error = %v", err)
 	}
@@ -299,7 +299,7 @@ func TestRunLockedDoesNotDraftASecondReleaseWhenTheLabelSwapFailedAfterTheFirstD
 		{Name: "b", Branch: "release-me/main", TagPrefix: "b/v", Multi: true},
 	}
 
-	_, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, true, false, discardLogger())
+	_, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, true, false, discardLogger())
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("first RunLocked() error = %v, want it to wrap %v", err, wantErr)
 	}
@@ -308,7 +308,7 @@ func TestRunLockedDoesNotDraftASecondReleaseWhenTheLabelSwapFailedAfterTheFirstD
 	}
 
 	f.SetLabelsErr = nil
-	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, true, false, discardLogger())
+	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("second RunLocked() error = %v", err)
 	}
@@ -342,7 +342,7 @@ func TestRunResumesAnAlreadyTaggedPullRequestWhoseReleaseIsStillADraft(t *testin
 		ReleaseDrafts: map[string]bool{"v0.2.0": true},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, true, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -377,28 +377,28 @@ func TestEveryResultCarriesTheHeadCommitOfThePullRequestItTagged(t *testing.T) {
 		{
 			name: "per component", title: "chore(main): release v0.2.0", labels: []string{"release: pending"},
 			run: func(f *forgetest.Fake, dryRun bool) ([]release.Result, error) {
-				return release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, dryRun, discardLogger())
+				return release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, dryRun, discardLogger())
 			},
 			want: []string{head},
 		},
 		{
 			name: "per component, dry run", title: "chore(main): release v0.2.0", labels: []string{"release: pending"}, dryRun: true,
 			run: func(f *forgetest.Fake, dryRun bool) ([]release.Result, error) {
-				return release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, dryRun, discardLogger())
+				return release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, dryRun, discardLogger())
 			},
 			want: []string{head},
 		},
 		{
 			name: "locked family", title: "chore: release v1.4.0 (api, web)", labels: []string{"release: pending"},
 			run: func(f *forgetest.Fake, dryRun bool) ([]release.Result, error) {
-				return release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, dryRun, discardLogger())
+				return release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, dryRun, discardLogger())
 			},
 			want: []string{head, head},
 		},
 		{
 			name: "shared release pull request", title: "chore: release api v1.4.0, web v0.3.1", labels: []string{"release: pending"},
 			run: func(f *forgetest.Fake, dryRun bool) ([]release.Result, error) {
-				return release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, dryRun, discardLogger())
+				return release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, dryRun, discardLogger())
 			},
 			want: []string{head, head},
 		},
@@ -406,7 +406,7 @@ func TestEveryResultCarriesTheHeadCommitOfThePullRequestItTagged(t *testing.T) {
 			name: "a resumed draft an earlier run tagged carries none", title: "chore(main): release v0.2.0",
 			labels: []string{"release: tagged"}, drafts: map[string]bool{"v0.2.0": true},
 			run: func(f *forgetest.Fake, dryRun bool) ([]release.Result, error) {
-				return release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, true, dryRun, discardLogger())
+				return release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, true, dryRun, discardLogger())
 			},
 			want: []string{""},
 		},
@@ -449,7 +449,7 @@ func TestRunDoesNotResumeAnAlreadyTaggedPullRequestOnceItsReleaseIsPublished(t *
 		ReleaseDrafts: map[string]bool{"v0.2.0": false},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, true, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -467,7 +467,7 @@ func TestRunIgnoresAPullRequestWithoutThePendingLabel(t *testing.T) {
 		},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -496,7 +496,7 @@ func TestRunDoesNotResumeATaggedPullRequestWhenDraftUntilAssetsAttachIsOff(t *te
 		ReleaseDrafts: map[string]bool{"v0.2.0": true},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -525,7 +525,7 @@ func TestRunLockedDoesNotResumeATaggedPullRequestWhenDraftUntilAssetsAttachIsOff
 		{Name: "b", Branch: "release-me/main", TagPrefix: "b/v", Multi: true},
 	}
 
-	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, false, discardLogger())
+	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("RunLocked() error = %v", err)
 	}
@@ -543,7 +543,7 @@ func TestRunIgnoresAnUnmergedPullRequest(t *testing.T) {
 		},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -568,7 +568,7 @@ func TestRunTagsAndNamesTheReleaseForAConfiguredComponent(t *testing.T) {
 	}
 	comp := release.Component{Name: "frontend", Branch: "release-me/frontend", TagPrefix: "frontend/v", Multi: true}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -593,7 +593,7 @@ func TestRunIgnoresAPullRequestTitledForADifferentComponent(t *testing.T) {
 	}
 	comp := release.Component{Name: "frontend", Branch: "release-me/frontend", TagPrefix: "frontend/v", Multi: true}
 
-	_, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	_, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if err == nil {
 		t.Fatal("Run() error = nil, want an error naming the mismatched title")
 	}
@@ -639,7 +639,7 @@ func TestRunCreatesTheMajorTagOnAStableRelease(t *testing.T) {
 	}
 	comp := release.Component{Name: "main", Branch: "release-me/main", TagPrefix: "v", MajorTag: true}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -667,7 +667,7 @@ func TestRunMovesAnExistingMajorTagOnAStableRelease(t *testing.T) {
 	}
 	comp := release.Component{Name: "main", Branch: "release-me/main", TagPrefix: "v", MajorTag: true}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -690,7 +690,7 @@ func TestRunSkipsTheMajorTagWhenItIsOffForTheComponent(t *testing.T) {
 		PRLabels:     map[int][]string{9: {"release: pending"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -713,7 +713,7 @@ func TestRunDryRunReportsTheMajorTagWithoutWritingIt(t *testing.T) {
 	}
 	comp := release.Component{Name: "main", Branch: "release-me/main", TagPrefix: "v", MajorTag: true}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, true, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, true, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -737,7 +737,7 @@ func TestRunDoesNotMoveTheMajorTagForAPreReleaseVersion(t *testing.T) {
 	}
 	comp := release.Component{Name: "main", Branch: "release-me/main", TagPrefix: "v", MajorTag: true}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -764,7 +764,7 @@ func TestRunDryRunChangesNothing(t *testing.T) {
 		MergeCommits: map[int]string{9: "deadbeef"},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, true, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, true, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -790,7 +790,7 @@ func TestRunMarksAPreReleaseVersionAsAPreReleaseAndSwapsItsTypeLabel(t *testing.
 		PRLabels:     map[int][]string{9: {"release: pending", "release: alpha"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -823,7 +823,7 @@ func TestRunSwapsTheLabelOfAConfiguredPreReleaseType(t *testing.T) {
 	labels.PreRelease = maps.Clone(testLabels.PreRelease)
 	labels.PreRelease["next"] = "release: next"
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, labels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, labels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -853,7 +853,7 @@ func TestRunKeepsAHumanAddedLabelWhenSwappingAPreReleaseType(t *testing.T) {
 		PRLabels:     map[int][]string{9: {"release: pending", "release: rc", "priority: high"}},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, testLabels, false, false, discardLogger())
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -922,7 +922,7 @@ func TestRunLockedTagsAndReleasesEveryComponentFromOneMergedPullRequest(t *testi
 		{Name: "b", Branch: "release-me/main", TagPrefix: "b/v", Multi: true},
 	}
 
-	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, false, discardLogger())
+	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("RunLocked() error = %v", err)
 	}
@@ -982,7 +982,7 @@ func TestRunLockedDraftsEveryReleaseWhenDraftUntilAssetsAttachIsOn(t *testing.T)
 		{Name: "b", Branch: "release-me/main", TagPrefix: "b/v", Multi: true},
 	}
 
-	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, true, false, discardLogger())
+	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("RunLocked() error = %v", err)
 	}
@@ -1008,7 +1008,7 @@ func TestRunLockedDryRunWritesNothing(t *testing.T) {
 		{Name: "b", Branch: "release-me/main", TagPrefix: "b/v"},
 	}
 
-	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, true, discardLogger())
+	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, true, discardLogger())
 	if err != nil {
 		t.Fatalf("RunLocked() error = %v", err)
 	}
@@ -1042,7 +1042,7 @@ func TestRunLockedResumesOnlyTheComponentWhoseReleaseIsStillADraft(t *testing.T)
 		{Name: "b", Branch: "release-me/main", TagPrefix: "b/v", Multi: true},
 	}
 
-	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, true, false, discardLogger())
+	results, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("RunLocked() error = %v", err)
 	}
@@ -1129,7 +1129,7 @@ func TestRunSharedTagsAndReleasesEveryComponentAtItsOwnVersion(t *testing.T) {
 		{Name: "docs", Branch: "release-me/main", TagPrefix: "docs/v", Multi: true},
 	}
 
-	results, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, false, discardLogger())
+	results, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, false, discardLogger())
 	if err != nil {
 		t.Fatalf("RunShared() error = %v", err)
 	}
@@ -1179,7 +1179,7 @@ func TestRunSharedRejectsATitleNamingAnUnconfiguredComponent(t *testing.T) {
 	}
 	comps := []release.Component{{Name: "api", Branch: "release-me/main", TagPrefix: "api/v", Multi: true}}
 
-	_, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, false, discardLogger())
+	_, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, false, discardLogger())
 	if err == nil || !strings.Contains(err.Error(), "component mobile is not configured") {
 		t.Fatalf("RunShared() error = %v, want it to name the unconfigured component", err)
 	}
@@ -1205,7 +1205,7 @@ func TestRunSharedResumesADraftLeftByAnEarlierRun(t *testing.T) {
 		{Name: "web", Branch: "release-me/main", TagPrefix: "web/v", Multi: true},
 	}
 
-	results, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, true, false, discardLogger())
+	results, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, true, false, discardLogger())
 	if err != nil {
 		t.Fatalf("RunShared() error = %v", err)
 	}
@@ -1269,7 +1269,7 @@ func TestRunSharedReleasesTheSameBodiesWhicheverLayoutAndGuideThePullRequestCarr
 					{Name: "api", Branch: "release-me/main", TagPrefix: "api/v", Multi: true},
 					{Name: "web", Branch: "release-me/main", TagPrefix: "web/v", Multi: true},
 				}
-				if _, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, false, discardLogger()); err != nil {
+				if _, err := release.RunShared(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, false, discardLogger()); err != nil {
 					t.Fatalf("RunShared() error = %v", err)
 				}
 				var got []string
@@ -1312,7 +1312,7 @@ func TestRunLockedReleasesTheSameBodiesWhicheverLayoutAndGuideThePullRequestCarr
 					{Name: "a", Branch: "release-me/main", TagPrefix: "a/v", Multi: true},
 					{Name: "b", Branch: "release-me/main", TagPrefix: "b/v", Multi: true},
 				}
-				if _, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", comps, nil, testLabels, false, false, discardLogger()); err != nil {
+				if _, err := release.RunLocked(context.Background(), f, "owner", "repo", "release-me/main", "main", comps, nil, testLabels, false, false, discardLogger()); err != nil {
 					t.Fatalf("RunLocked() error = %v", err)
 				}
 				var got []string

@@ -147,9 +147,13 @@ type planned struct {
 // immediately, published, exactly as release-me did before that key
 // existed; true drafts instead, and also resumes a release a prior,
 // interrupted run already tagged and drafted but never got to publish.
+//
+// base is the branch releases are cut from: a pull request merged into any
+// other one is neither released nor resumed, see MergedInto, and yields a
+// refused Result instead.
 func RunLocked(
-	ctx context.Context, f forge.Forge, owner, repoName, branch string, comps []Component, titles []releasepr.TitlePattern, labels Labels,
-	draftUntilAssetsAttach, dryRun bool, logger *slog.Logger,
+	ctx context.Context, f forge.Forge, owner, repoName, branch, base string, comps []Component, titles []releasepr.TitlePattern,
+	labels Labels, draftUntilAssetsAttach, dryRun bool, logger *slog.Logger,
 ) ([]Result, error) {
 	prs, err := f.PullRequests(ctx, owner, repoName, branch, "closed")
 	if err != nil {
@@ -163,6 +167,10 @@ func RunLocked(
 		}
 
 		if HasAll(pr.Labels, labels.Pending) {
+			if !MergedInto(pr, base) {
+				results = append(results, refused(pr, base))
+				continue
+			}
 			logger.Debug("locked release pull request merged", "number", pr.Number, "title", pr.Title)
 
 			versionStr, ok := lockedVersion(releasepr.ReadPatterns(titles, pr.Body, releasepr.TitleLocked), pr.Title)
@@ -201,7 +209,7 @@ func RunLocked(
 		for _, comp := range comps {
 			plan = append(plan, planned{comp: comp, versionStr: versionStr})
 		}
-		res, err := resumeShared(ctx, f, owner, repoName, "locked family", pr, plan)
+		res, err := resumeShared(ctx, f, owner, repoName, base, "locked family", pr, plan)
 		if err != nil {
 			return nil, err
 		}
@@ -219,10 +227,12 @@ func RunLocked(
 // the whole pull request. A component the title names that comps does not
 // carry is an error: it was renamed or removed from release-me.yaml after
 // the pull request was opened, and tagging it under a guessed prefix
-// would be wrong. draftUntilAssetsAttach is as in RunLocked.
+// would be wrong; one merged into another branch than base only leaves
+// such a component out. draftUntilAssetsAttach and base are as in
+// RunLocked.
 func RunShared(
-	ctx context.Context, f forge.Forge, owner, repoName, branch string, comps []Component, titles []releasepr.TitlePattern, labels Labels,
-	draftUntilAssetsAttach, dryRun bool, logger *slog.Logger,
+	ctx context.Context, f forge.Forge, owner, repoName, branch, base string, comps []Component, titles []releasepr.TitlePattern,
+	labels Labels, draftUntilAssetsAttach, dryRun bool, logger *slog.Logger,
 ) ([]Result, error) {
 	prs, err := f.PullRequests(ctx, owner, repoName, branch, "closed")
 	if err != nil {
@@ -238,6 +248,11 @@ func RunShared(
 		if !pending && (dryRun || !draftUntilAssetsAttach || !HasAll(pr.Labels, labels.Tagged)) {
 			continue
 		}
+		onBase := MergedInto(pr, base)
+		if pending && !onBase {
+			results = append(results, refused(pr, base))
+			continue
+		}
 
 		titled, ok := sharedReleases(releasepr.ReadPatterns(titles, pr.Body, releasepr.TitleShared), pr.Title)
 		if !ok {
@@ -250,17 +265,24 @@ func RunShared(
 		for _, t := range titled {
 			i := slices.IndexFunc(comps, func(c Component) bool { return c.Name == t.Name })
 			if i < 0 {
+				// A pull request that is refused anyway must not fail the run.
+				if !onBase {
+					continue
+				}
 				return nil, fmt.Errorf("release: shared release pull request #%d: component %s is not configured", pr.Number, t.Name)
 			}
 			ver, ok := version.ParseTag("v" + t.Version)
 			if !ok {
+				if !onBase {
+					continue
+				}
 				return nil, fmt.Errorf("release: component %s: pull request #%d: version %q does not parse", t.Name, pr.Number, t.Version)
 			}
 			plan = append(plan, planned{comp: comps[i], versionStr: t.Version, ver: ver})
 		}
 
 		if !pending {
-			res, err := resumeShared(ctx, f, owner, repoName, "shared release pull request", pr, plan)
+			res, err := resumeShared(ctx, f, owner, repoName, base, "shared release pull request", pr, plan)
 			if err != nil {
 				return nil, err
 			}
@@ -288,9 +310,10 @@ func RunShared(
 // either one already existing, so calling them again would risk creating a
 // second, duplicate draft for the same tag instead of finishing the first.
 // who names the locked family or the shared release pull request in an
-// error.
+// error. A pr merged into another branch than base with a draft left to
+// resume yields one refused Result for the whole pull request.
 func resumeShared(
-	ctx context.Context, f forge.Forge, owner, repoName, who string, pr forge.PullRequest, plan []planned,
+	ctx context.Context, f forge.Forge, owner, repoName, base, who string, pr forge.PullRequest, plan []planned,
 ) ([]Result, error) {
 	var results []Result
 	sha := ""
@@ -312,6 +335,9 @@ func resumeShared(
 		}
 		if !rel.Draft {
 			continue
+		}
+		if !MergedInto(pr, base) {
+			return []Result{refused(pr, base)}, nil
 		}
 		if sha == "" {
 			if sha, err = f.MergeCommit(ctx, owner, repoName, pr.Number); err != nil {
@@ -533,6 +559,25 @@ type Result struct {
 	UploadURL string
 	// Draft is true while the release is still an unpublished draft.
 	Draft bool
+	// Refused is true for a pull request left alone because it was not
+	// merged into the base branch. Only PullRequestNumber and Message are
+	// set then: nothing was tagged or released.
+	Refused bool
+}
+
+// MergedInto reports whether pr targets base, the branch releases are cut
+// from. An empty target or base matches nothing, so missing data releases
+// nothing. It does not say whether pr is merged.
+func MergedInto(pr forge.PullRequest, base string) bool {
+	return base != "" && pr.TargetBranch == base
+}
+
+// refused is the Result of a merged pull request that does not target base.
+func refused(pr forge.PullRequest, base string) Result {
+	return Result{
+		PullRequestNumber: pr.Number, Refused: true,
+		Message: fmt.Sprintf("skipped pull request #%d: merged into %q, not into %q", pr.Number, pr.TargetBranch, base),
+	}
 }
 
 // MajorTagName returns the major tag name for tagPrefix and releasedVersion,
@@ -612,8 +657,9 @@ func applyMajorTag(
 // immediately, published, exactly as release-me did before that key
 // existed; true drafts instead, and also resumes a release a prior,
 // interrupted run already tagged and drafted but never got to publish.
+// base is as in RunLocked.
 func Run(
-	ctx context.Context, f forge.Forge, owner, repoName string, comp Component, labels Labels,
+	ctx context.Context, f forge.Forge, owner, repoName, base string, comp Component, labels Labels,
 	draftUntilAssetsAttach, dryRun bool, logger *slog.Logger,
 ) ([]Result, error) {
 	prs, err := f.PullRequests(ctx, owner, repoName, comp.Branch, "closed")
@@ -628,6 +674,10 @@ func Run(
 		}
 
 		if HasAll(pr.Labels, labels.Pending) {
+			if !MergedInto(pr, base) {
+				results = append(results, refused(pr, base))
+				continue
+			}
 			logger.Debug("release pull request merged", "component", comp.Name, "number", pr.Number, "title", pr.Title)
 
 			versionStr, ok := componentVersion(releasepr.ReadPatterns(comp.Titles, pr.Body, releasepr.TitlePerComponent), pr.Title, comp.Name)
@@ -660,7 +710,7 @@ func Run(
 		if comp.SkipGitHubRelease || comp.Draft {
 			continue
 		}
-		result, resumed, err := resumeOne(ctx, f, owner, repoName, comp, pr)
+		result, resumed, err := resumeOne(ctx, f, owner, repoName, base, comp, pr)
 		if err != nil {
 			return nil, err
 		}
@@ -681,9 +731,10 @@ func Run(
 // exist at all. This writes nothing: CreateTag and CreateRelease already
 // ran, tolerating either one already existing, so calling them again would
 // risk creating a second, duplicate draft for the same tag instead of
-// finishing the first.
+// finishing the first. A draft of a pr merged into another branch than
+// base is not resumed: result is then a refused one.
 func resumeOne(
-	ctx context.Context, f forge.Forge, owner, repoName string, comp Component, pr forge.PullRequest,
+	ctx context.Context, f forge.Forge, owner, repoName, base string, comp Component, pr forge.PullRequest,
 ) (result Result, ok bool, err error) {
 	componentName, tagPrefix := comp.Name, comp.TagPrefix
 	versionStr, titleOK := componentVersion(releasepr.ReadPatterns(comp.Titles, pr.Body, releasepr.TitlePerComponent), pr.Title, componentName)
@@ -701,6 +752,9 @@ func resumeOne(
 	}
 	if !rel.Draft {
 		return Result{}, false, nil
+	}
+	if !MergedInto(pr, base) {
+		return refused(pr, base), true, nil
 	}
 	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number)
 	if err != nil {

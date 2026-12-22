@@ -48,7 +48,7 @@ func TestRunReleasesOnlyAPullRequestCarryingEveryPendingLabel(t *testing.T) {
 				MergeCommits: map[int]string{9: "deadbeef"},
 				PRLabels:     map[int][]string{9: tc.labels},
 			}
-			results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, listLabels, false, false, discardLogger())
+			results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, listLabels, false, false, discardLogger())
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -84,7 +84,7 @@ func TestRunResumesADraftOnlyWhenThePullRequestCarriesEveryTaggedLabel(t *testin
 			},
 			ReleaseDrafts: map[string]bool{"v1.0.0": true},
 		}
-		results, err := release.Run(context.Background(), f, "owner", "repo", mainComponent, listLabels, true, false, discardLogger())
+		results, err := release.Run(context.Background(), f, "owner", "repo", "main", mainComponent, listLabels, true, false, discardLogger())
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
