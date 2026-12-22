@@ -4,11 +4,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	stdpath "path"
 	"path/filepath"
@@ -27,6 +29,9 @@ import (
 type workspaceManifest struct {
 	member workspace.Member
 	path   string
+	// refused is set for a symlinked manifest releaseFileTarget refuses to
+	// follow: a release that writes it or needs a value from it fails.
+	refused error
 }
 
 // readWorkspace reads the manifest of every component in all for every
@@ -37,29 +42,52 @@ type workspaceManifest struct {
 // root such as a virtual Cargo workspace or a Maven aggregator pom, is
 // read too, as the member of no component: its dependencies on a released
 // component move, it releases nothing.
-func readWorkspace(dir string, cfg config.Config, all []config.ResolvedComponent) ([]workspaceManifest, error) {
+//
+// A symlinked manifest is resolved as releaseFileTarget does. One it refuses
+// is read as far as the operating system can follow it, and marked: it is
+// only an error once a release depends on it, see workspaceUpdates. A link
+// to nothing leaves a member without a package.
+func readWorkspace(ctx context.Context, dir string, cfg config.Config, all []config.ResolvedComponent) ([]workspaceManifest, error) {
 	var out []workspaceManifest
 	read := func(component, path, manager string) error {
-		//nolint:gosec // path is a manifest path release-me.yaml's workspaces configure, joined under the resolved repository root
-		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		who := "workspace root"
 		if component != "" {
 			who = "component " + component
 		}
-		if err != nil {
-			return fmt.Errorf("release-me: %s: workspace: read %s: %w", who, path, err)
+		manifest := workspaceManifest{member: workspace.Member{Component: component, Manager: manager}, path: path}
+		var refusal *pathRefusal
+		var file string
+		target, err := releaseFileTarget(ctx, dir, path)
+		switch {
+		case err == nil:
+			file = filepath.Join(dir, filepath.FromSlash(target))
+		case !errors.As(err, &refusal) || refusal.rest == "":
+			return fmt.Errorf("release-me: %s: workspace: %s: %w", who, path, err)
+		case !refusal.link:
+			file = filepath.Join(dir, filepath.FromSlash(path))
+		default:
+			manifest.refused = err
+			// Not filepath.Join: it would resolve ".." as text.
+			file = filepath.FromSlash(refusal.rest)
+			if !filepath.IsAbs(file) {
+				file = dir + string(filepath.Separator) + file
+			}
 		}
-		pkg, err := workspace.Parse(manager, content)
+		//nolint:gosec // path is a manifest path release-me.yaml's workspaces configure, or what a link of the repository at it names
+		content, err := os.ReadFile(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			if manifest.refused != nil && !refusal.absent {
+				out = append(out, manifest)
+			}
+			return nil
+		}
 		if err != nil {
+			return fmt.Errorf("release-me: %s: workspace: read %s: %w", who, path, cmp.Or(manifest.refused, err))
+		}
+		if manifest.member.Package, err = workspace.Parse(manager, content); err != nil {
 			return fmt.Errorf("release-me: %s: workspace: %s: %w", who, path, err)
 		}
-		out = append(out, workspaceManifest{
-			member: workspace.Member{Component: component, Manager: manager, Package: pkg},
-			path:   path,
-		})
+		out = append(out, manifest)
 		return nil
 	}
 	hasRoot := slices.ContainsFunc(all, func(c config.ResolvedComponent) bool { return c.Path == "." })
@@ -126,12 +154,19 @@ func dependencyRelease(ctx context.Context, dir string, comp config.ResolvedComp
 // releasing this run to its final version. Each dependent gets one entry
 // per dependency, "update <package> to <version>", typed fix and scoped
 // deps, the patch a dependency bump releases it with.
+//
+// A manifest link that was refused is warned about, and is an error when an
+// update writes that manifest or needs a value from it.
 func workspaceUpdates(
 	cfg config.Config, manifests []workspaceManifest, versions map[string]string, logger *slog.Logger,
-) ([]fileUpdate, map[string][]changelog.Entry) {
+) ([]fileUpdate, map[string][]changelog.Entry, error) {
 	members := make([]workspace.Member, 0, len(manifests))
 	for _, m := range manifests {
 		members = append(members, m.member)
+		if m.refused != nil {
+			logger.Warn("workspace manifest is a symlink release-me does not follow",
+				"component", m.member.Component, "path", m.path, "error", m.refused)
+		}
 	}
 	var files []fileUpdate
 	entries := map[string][]changelog.Entry{}
@@ -148,6 +183,9 @@ func workspaceUpdates(
 			continue
 		}
 		done = append(done, key)
+		if err := refusedManifest(manifests, link); err != nil {
+			return nil, nil, err
+		}
 		for _, m := range manifests {
 			if m.member.Component != link.Dependent || m.member.Manager != link.Manager {
 				continue
@@ -176,5 +214,28 @@ func workspaceUpdates(
 			Type: "fix", Scope: "deps", Description: fmt.Sprintf("update %s to %s", link.Name, to),
 		})
 	}
-	return files, entries
+	return files, entries, nil
+}
+
+// refusedManifest returns the refusal of a manifest link the update of link
+// depends on: the dependent's manifest, which it writes, the dependency's,
+// which names the package and its version, or the Cargo workspace root's,
+// which names the package behind an inherited dependency.
+func refusedManifest(manifests []workspaceManifest, link workspace.Link) error {
+	for _, m := range manifests {
+		if m.refused == nil || m.member.Manager != link.Manager {
+			continue
+		}
+		component := m.member.Component
+		aliased := slices.Contains(slices.Collect(maps.Values(m.member.Package.WorkspaceAliases)), link.Name)
+		if component != link.Dependent && component != link.Dependency && !aliased {
+			continue
+		}
+		who := "workspace root"
+		if component != "" {
+			who = "component " + component
+		}
+		return fmt.Errorf("release-me: %s: workspace: %s: %w", who, m.path, m.refused)
+	}
+	return nil
 }

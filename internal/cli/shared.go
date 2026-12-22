@@ -177,7 +177,7 @@ func doPRShared(
 		}
 	}
 
-	depFiles, err := applyWorkspaceUpdates(dir, cfg, all, members, logger)
+	depFiles, err := applyWorkspaceUpdates(ctx, dir, cfg, all, members, logger)
 	if err != nil {
 		return err
 	}
@@ -303,7 +303,7 @@ func sharedMembers(
 			for name := range releases {
 				names = append(names, name)
 			}
-			if dependents, err = sharedDependents(dir, cfg, all, names); err != nil {
+			if dependents, err = sharedDependents(ctx, dir, cfg, all, names); err != nil {
 				return nil, version.Semver{}, false, err
 			}
 		}
@@ -343,7 +343,7 @@ func sharedMembers(
 			released = append(released, r.comp.Name)
 		}
 	}
-	dependents, err := sharedDependents(dir, cfg, all, released)
+	dependents, err := sharedDependents(ctx, dir, cfg, all, released)
 	if err != nil {
 		return nil, version.Semver{}, false, err
 	}
@@ -368,12 +368,12 @@ func sharedMembers(
 // manifest updates moving each dependent to its dependencies' versions,
 // none without "workspaces".
 func applyWorkspaceUpdates(
-	dir string, cfg config.Config, all []config.ResolvedComponent, members []sharedMember, logger *slog.Logger,
+	ctx context.Context, dir string, cfg config.Config, all []config.ResolvedComponent, members []sharedMember, logger *slog.Logger,
 ) ([]fileUpdate, error) {
 	if len(cfg.Workspaces) == 0 {
 		return nil, nil
 	}
-	manifests, err := readWorkspace(dir, cfg, all)
+	manifests, err := readWorkspace(ctx, dir, cfg, all)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +381,10 @@ func applyWorkspaceUpdates(
 	for _, m := range members {
 		versions[m.comp.Name] = m.versionStr
 	}
-	files, entries := workspaceUpdates(cfg, manifests, versions, logger)
+	files, entries, err := workspaceUpdates(cfg, manifests, versions, logger)
+	if err != nil {
+		return nil, err
+	}
 	for i := range members {
 		m := &members[i]
 		m.entries = append(slices.Clone(m.entries), entries[m.comp.Name]...)
@@ -391,11 +394,13 @@ func applyWorkspaceUpdates(
 
 // sharedDependents returns every component that releases with released
 // through "workspaces", none without the key.
-func sharedDependents(dir string, cfg config.Config, all []config.ResolvedComponent, released []string) ([]string, error) {
+func sharedDependents(
+	ctx context.Context, dir string, cfg config.Config, all []config.ResolvedComponent, released []string,
+) ([]string, error) {
 	if len(cfg.Workspaces) == 0 || len(released) == 0 {
 		return nil, nil
 	}
-	manifests, err := readWorkspace(dir, cfg, all)
+	manifests, err := readWorkspace(ctx, dir, cfg, all)
 	if err != nil {
 		return nil, err
 	}
