@@ -4,10 +4,18 @@ A rule here replaces the GitHub rule of the same step in `SKILL.md`.
 
 ## 1. Survey
 
-- Read `default_branch`, `merge_method`, `squash_option` and `merge_commit_template` with
-  `glab api projects/:id`.
+- Read `default_branch`, `merge_method`, `squash_option` and `merge_commit_template` with exactly
+  this command:
+
+  ```sh
+  glab api projects/:id | jq '{default_branch, merge_method, squash_option, merge_commit_template}'
+  ```
+
+- Never print the unfiltered response of `projects/:id`, also not to debug the command. It can
+  hold the runner registration token.
 - Read the labels with `glab api projects/:id/labels --paginate`.
-- Without a working `glab`, ask the human for these values and never guess.
+- Without a working `glab`, ask the human for these values and the labels. Without `jq`, ask for
+  the four values. Never guess.
 - Read an existing `.gitlab-ci.yml`: its `stages`, its `workflow: rules` and any other release
   job.
 
