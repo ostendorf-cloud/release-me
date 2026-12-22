@@ -12,4 +12,7 @@ files:
   - path: charts/release-me/Chart.yaml
     updater: yaml
     key: appVersion
+  - path: .claude-plugin/plugin.json
+    updater: json
+    key: version
 github-release-draft-until-assets-attach: true

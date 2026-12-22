@@ -36,7 +36,11 @@ and are not repeated here.
   German in `docs/de/`. `apps/docs/`: the duxt site that builds it. `task dev:docs` serves it.
   A change a user sees changes both languages.
 - `release-me.yaml`: the tool's own release configuration.
-- `skills/`: agent skills for using release-me, one folder each, shipped through skills.sh.
+- `.claude-plugin/`: the manifests of the Claude Code plugin and its marketplace. The release
+  sets the version in `plugin.json`.
+- `skills/`: agent skills for using release-me, one folder each, shipped through skills.sh and
+  the plugin. A change of a skill is `feat` or `fix`: plugin users get it only with a new
+  version, and `docs` is a hidden type that cuts no release.
 
 ## Commands
 

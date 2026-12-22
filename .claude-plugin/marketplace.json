@@ -1,0 +1,13 @@
+{
+  "name": "release-me",
+  "description": "The release-me plugin for Claude Code",
+  "owner": {
+    "name": "ostendorf-cloud"
+  },
+  "plugins": [
+    {
+      "name": "release-me",
+      "source": "./"
+    }
+  ]
+}

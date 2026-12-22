@@ -1,0 +1,11 @@
+{
+  "name": "release-me",
+  "version": "0.8.0",
+  "description": "Skills that set up release-me in a repository or migrate it from release-please",
+  "author": {
+    "name": "ostendorf-cloud"
+  },
+  "homepage": "https://github.com/ostendorf-cloud/release-me",
+  "repository": "https://github.com/ostendorf-cloud/release-me",
+  "license": "Apache-2.0"
+}
