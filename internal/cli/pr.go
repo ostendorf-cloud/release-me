@@ -928,6 +928,9 @@ type changelogUpdate struct {
 	entriesBody string
 	compareURL  string
 	baseline    string
+	// bumped is true when a "files" entry updates this changelog too:
+	// baseline then holds the updated content.
+	bumped bool
 	// skip is true for a component with "skip-changelog": the file at
 	// path is neither compared nor written, the section still renders
 	// into the release pull request body.
@@ -965,7 +968,9 @@ type releasePlan struct {
 	tmp        string
 	changelogs []changelogUpdate
 	// desiredFiles is the new content per release file, keyed by the path
-	// releaseFileTarget resolves the listed one to.
+	// releaseFileTarget resolves the listed one to. A written changelog
+	// listed there too is not in it: its new content is the changelog's
+	// baseline.
 	desiredFiles map[string]string
 	changed      bool
 	cleanedUp    bool
@@ -982,6 +987,9 @@ type releasePlan struct {
 // config refuses two independently versioned components bumping the same
 // key, or both a marker, in one file, and in locked and linked versioning
 // every entry carries the same version, so no entry overwrites another's.
+// A written changelog that files name too takes the updated content as its
+// baseline, so write prepends the section to it and both edits land. The
+// update runs first, so an updater never rewrites the new section.
 func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUpdate, files []fileUpdate, branch string) (*releasePlan, error) {
 	tmp, err := os.MkdirTemp("", "release-me-pr-")
 	if err != nil {
@@ -1051,6 +1059,28 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 		plan.desiredFiles[target] = newContent
 	}
 
+	// The entries go only after the loop, so that every changelog reaching
+	// one file starts from the updated content.
+	var taken []string
+	for i := range plan.changelogs {
+		c := &plan.changelogs[i]
+		if c.skip {
+			continue
+		}
+		target, err := releaseFileTarget(ctx, tmp, c.path)
+		if err != nil {
+			plan.cleanup(ctx)
+			return nil, fmt.Errorf("release-me: read %s: %w", c.path, err)
+		}
+		if content, ok := plan.desiredFiles[target]; ok {
+			c.baseline, c.bumped = content, true
+			taken = append(taken, target)
+		}
+	}
+	for _, target := range taken {
+		delete(plan.desiredFiles, target)
+	}
+
 	plan.changed = !sameAsReleaseBranch(ctx, tmp, plan.changelogs, plan.desiredFiles, branch)
 	return plan, nil
 }
@@ -1105,7 +1135,10 @@ func prependSection(baseline, section string) string {
 // entries underneath and desiredFiles decide. The entries are compared as
 // the top section of the changelog write would produce, which includes the
 // text between the header and the first older section: write puts the new
-// section above that text, and no version heading separates the two.
+// section above that text, and no version heading separates the two. A
+// bumped changelog is compared in everything below its first version heading
+// line too, since its "files" entry can change any line there. The heading
+// line stays out of that: it carries the date.
 func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelogUpdate, desiredFiles map[string]string, branch string) bool {
 	pushURL, err := gitOutput(ctx, tmp, "remote", "get-url", "--push", "origin")
 	if err != nil {
@@ -1163,6 +1196,9 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 		if want, ok := changelog.TopSection(expected); !ok || existingBody != want {
 			return false
 		}
+		if c.bumped && belowFirstHeading(changelogContent) != belowFirstHeading(expected) {
+			return false
+		}
 	}
 
 	for path, want := range desiredFiles {
@@ -1172,6 +1208,13 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 		}
 	}
 	return true
+}
+
+// belowFirstHeading returns content after its first "## " line.
+func belowFirstHeading(content string) string {
+	_, fromHeading, _ := strings.Cut("\n"+content, "\n## ")
+	_, below, _ := strings.Cut(fromHeading, "\n")
+	return below
 }
 
 // unchangedOnBranch reports whether compareRef holds what HEAD holds for a
@@ -1297,7 +1340,7 @@ func (p *releasePlan) write(
 		set(path, p.desiredFiles[path])
 	}
 
-	// A changelog and a file entry can resolve to one path, which gets one
+	// Two changelog paths can resolve to one file, which gets one
 	// tree entry: the later one wins, as it did writing to disk.
 	files := make([]forge.CommitFile, 0, len(order))
 	entry := make(map[string]int, len(order))
