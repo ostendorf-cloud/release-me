@@ -4,15 +4,18 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import check_smoke
+from isolated_git import ISOLATED
 
 
 def result(code: int, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
@@ -27,7 +30,9 @@ class CheckSmokeTest(unittest.TestCase):
 
     def test_token_variables_are_removed_whatever_their_case(self) -> None:
         environment = {"GITHUB_TOKEN": "x", "github_token": "y", "PATH": "/bin"}
-        self.assertEqual(check_smoke.clean_environment(environment), {"PATH": "/bin"})
+        self.assertEqual(
+            check_smoke.clean_environment(environment), {"PATH": "/bin"} | ISOLATED
+        )
 
     def test_version_must_print_the_built_version(self) -> None:
         self.assertEqual(
@@ -67,6 +72,15 @@ class CheckSmokeTest(unittest.TestCase):
                 text=True,
             ).stdout.splitlines()
         self.assertEqual(log, ["fix: second", "feat: first"])
+
+    def test_the_scratch_repository_ignores_the_global_git_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "gitconfig"
+            config.write_text("[tag]\n\tgpgsign = true\n", encoding="utf-8")
+            repository = Path(tmp) / "repository"
+            repository.mkdir()
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config)}):
+                check_smoke.build_repository(repository)
 
     def test_main_takes_no_argument(self) -> None:
         self.assertEqual(check_smoke.main(["x"]), 2)

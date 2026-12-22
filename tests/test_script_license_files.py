@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of the file set and of the header text, on small trees in a temporary directory."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import license_files
+from isolated_git import ISOLATED
+
+
+def setUpModule() -> None:
+    unittest.enterModuleContext(mock.patch.dict(os.environ, ISOLATED))
+
 
 ID = "Apache-2.0"
 

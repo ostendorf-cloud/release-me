@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
@@ -37,6 +39,15 @@ class CheckImageRunTest(unittest.TestCase):
                 text=True,
             ).stdout.splitlines()
         self.assertEqual(log, ["fix: second", "feat: first"])
+
+    def test_the_scratch_repository_ignores_the_global_git_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "gitconfig"
+            config.write_text("[tag]\n\tgpgsign = true\n", encoding="utf-8")
+            repository = Path(tmp) / "repository"
+            repository.mkdir()
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config)}):
+                check_image_run.build_repository(repository)
 
     def test_main_needs_an_image(self) -> None:
         self.assertEqual(check_image_run.main([]), 2)

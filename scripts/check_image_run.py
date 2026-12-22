@@ -14,11 +14,14 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+
+from isolated_git import ISOLATED
 
 EXPECTED = "0.1.1 (fix)"
 
@@ -26,7 +29,13 @@ EXPECTED = "0.1.1 (fix)"
 def git(directory: Path, *args: str) -> None:
     identity = ["-c", "user.name=Check", "-c", "user.email=check@example.com"]
     command = ["git", *identity, *args]
-    subprocess.run(command, cwd=directory, check=True, capture_output=True)
+    subprocess.run(
+        command,
+        cwd=directory,
+        env=os.environ | ISOLATED,
+        check=True,
+        capture_output=True,
+    )
 
 
 def commit(directory: Path, message: str) -> None:
