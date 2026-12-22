@@ -5,12 +5,16 @@ package cli
 
 import (
 	"bytes"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/config"
+	"github.com/ostendorf-cloud/release-me/internal/forge"
+	"github.com/ostendorf-cloud/release-me/internal/forge/forgetest"
 )
 
 func TestAPIReleaseCommitPreservesTrackedSymlinks(t *testing.T) {
@@ -292,4 +296,110 @@ func TestReleaseCreatesAMissingChangelog(t *testing.T) {
 			t.Errorf("CHANGELOG.md = %q", got)
 		}
 	})
+}
+
+func TestDoPRLeavesTheReleaseBranchAloneWithLinkedReleaseFiles(t *testing.T) {
+	const versionFile, bumped = "VERSION=0.0.1 # release-me: version\n", "VERSION=0.2.0 # release-me: version\n"
+	const older = "# Changelog\n\n## v0.1.0 (2026-10-01)\n\n- older entries\n"
+	// shared has two components in one pull request, api without a changelog.
+	const shared = "release-pull-request: shared\ncomponents:\n" +
+		"  api:\n    path: api\n    skip-changelog: true\n  web:\n    path: web\n"
+	for _, tc := range []struct {
+		name string
+		// configYAML is release-me.yaml.
+		configYAML string
+		files      map[string]string
+		links      [][2]string
+		// want maps a path on the release branch to what it must contain.
+		want map[string][]string
+	}{
+		{
+			name: "version file", configYAML: "files:\n  - path: VERSION\n",
+			files: map[string]string{"internal/VERSION": versionFile},
+			links: [][2]string{{"VERSION", "internal/VERSION"}},
+			want:  map[string][]string{"internal/VERSION": {bumped}},
+		},
+		{
+			name:  "changelog",
+			files: map[string]string{"internal/CHANGELOG.md": older},
+			links: [][2]string{{"CHANGELOG.md", "internal/CHANGELOG.md"}},
+			want:  map[string][]string{"internal/CHANGELOG.md": {"- add the widget", "older entries"}},
+		},
+		{
+			name: "link and target listed with different keys",
+			configYAML: "files:\n  - path: v.json\n    updater: json\n    key: a\n" +
+				"  - path: internal/v.json\n    updater: json\n    key: b\n",
+			files: map[string]string{"internal/v.json": "{\n  \"a\": \"0.0.1\",\n  \"b\": \"0.0.1\"\n}\n"},
+			links: [][2]string{{"v.json", "internal/v.json"}},
+			want:  map[string][]string{"internal/v.json": {`"a": "0.2.0"`, `"b": "0.2.0"`}},
+		},
+		{
+			name: "skipped changelog linked to a written one", configYAML: shared,
+			files: map[string]string{"web/CHANGELOG.md": older},
+			links: [][2]string{{"api/CHANGELOG.md", "../web/CHANGELOG.md"}},
+			want:  map[string][]string{"web/CHANGELOG.md": {"- add the page", "older entries"}},
+		},
+		{
+			name: "written changelog linked to a skipped one", configYAML: shared,
+			files: map[string]string{"api/CHANGELOG.md": older},
+			links: [][2]string{{"web/CHANGELOG.md", "../api/CHANGELOG.md"}},
+			want:  map[string][]string{"api/CHANGELOG.md": {"- add the page", "older entries"}},
+		},
+		{
+			name: "skipped changelog as a dangling link", configYAML: "skip-changelog: true\n",
+			links: [][2]string{{"CHANGELOG.md", "internal/gone"}},
+		},
+		{
+			name: "skipped changelog as a link out of the repository", configYAML: "skip-changelog: true\n",
+			links: [][2]string{{"CHANGELOG.md", "../outside"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+				dir, origin := newPRRepo(t)
+				runGit(t, dir, "config", "core.symlinks", symlinks)
+				writeConfig(t, dir, tc.configYAML)
+				files := map[string]string{"api/main.go": "package api\n", "web/index.html": "<html></html>\n"}
+				maps.Copy(files, tc.files)
+				writeFiles(t, dir, "chore: scaffold", files)
+				for _, link := range tc.links {
+					commitLink(t, dir, link[0], link[1])
+				}
+				tagRepo(t, dir)
+				writeFiles(t, dir, "feat: add the endpoint", map[string]string{"api/endpoint.go": "package api\n"})
+				writeFiles(t, dir, "feat: add the page", map[string]string{"web/page.html": "<p></p>\n"})
+				commitEntry(t, dir, "feat: add the widget")
+
+				cfg, err := config.Load(filepath.Join(dir, "release-me.yaml"))
+				if err != nil {
+					t.Fatalf("config.Load() error = %v", err)
+				}
+				f := newPRFake(origin)
+				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, io.Discard); err != nil {
+					t.Fatalf("doPR() error = %v", err)
+				}
+				created := f.CreatedPullRequests[0]
+				f.ListResponses = []forgetest.ListResponse{{Head: mainBranch, State: "open", PullRequests: []forge.PullRequest{
+					{Number: 1, Title: created.Title, Body: created.Body, HeadSHA: bareBranchSHA(t, origin)},
+				}}}
+				commits := len(f.CommitBranchCalls)
+				var second bytes.Buffer
+				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, &second); err != nil {
+					t.Fatalf("doPR() second run error = %v", err)
+				}
+				if !strings.Contains(second.String(), "release pull request up to date") || len(f.CommitBranchCalls) != commits {
+					t.Errorf("stdout = %q with %d more commits, want the pull request up to date",
+						second.String(), len(f.CommitBranchCalls)-commits)
+				}
+				for path, wants := range tc.want {
+					got := showBareBranchFile(t, origin, path)
+					for _, want := range wants {
+						if !strings.Contains(got, want) {
+							t.Errorf("%s = %q, want it to contain %q", path, got, want)
+						}
+					}
+				}
+			})
+		})
+	}
 }
