@@ -130,7 +130,8 @@ func doPRShared(
 		return nil
 	}
 
-	existing, err := openReleasePR(ctx, f, owner, repoName, branch, sharedWho, logger)
+	existing, err := openReleasePR(ctx, f, owner, repoName, branch, base, sharedWho,
+		func(line string) { fmt.Fprintln(stdout, line) }, logger)
 	if err != nil {
 		return err
 	}
@@ -475,23 +476,38 @@ func applyComponentOverrides(ctx context.Context, dir string, members []sharedMe
 	return nil
 }
 
-// openReleasePR returns the open release pull request on branch, nil when
-// there is none, the first one with a warning when there are several. who
-// names the component, locked family or shared release pull request in an
-// error.
-func openReleasePR(ctx context.Context, f forge.Forge, owner, repoName, branch, who string, logger *slog.Logger) (*forge.PullRequest, error) {
+// openReleasePR returns the open release pull request from branch onto
+// base, nil when there is none, the first one with a warning when there are
+// several. An open pull request from branch with another target, or none,
+// is not a release pull request: each one is logged and handed to print as
+// one line, and nothing else is read from it. who names the component,
+// locked family or shared release pull request in an error.
+func openReleasePR(
+	ctx context.Context, f forge.Forge, owner, repoName, branch, base, who string,
+	print func(string), logger *slog.Logger,
+) (*forge.PullRequest, error) {
 	list, err := f.PullRequests(ctx, owner, repoName, branch, "open")
 	if err != nil {
 		return nil, fmt.Errorf("release-me: %s: list release pull requests: %w", who, err)
 	}
-	if len(list) == 0 {
+	var matches []forge.PullRequest
+	for _, pr := range list {
+		if pr.TargetBranch != base {
+			logger.Warn("skipping a release pull request with another target branch",
+				"number", pr.Number, "head", branch, "target", pr.TargetBranch, "base", base)
+			print(fmt.Sprintf("skipped pull request #%d: %s targets %q, not %q, close it", pr.Number, branch, pr.TargetBranch, base))
+			continue
+		}
+		matches = append(matches, pr)
+	}
+	if len(matches) == 0 {
 		return nil, nil
 	}
-	if len(list) > 1 {
+	if len(matches) > 1 {
 		logger.Warn("more than one open release pull request, using the first",
-			"component", who, "head", branch, "count", len(list), "number", list[0].Number)
+			"component", who, "head", branch, "count", len(matches), "number", matches[0].Number)
 	}
-	return &list[0], nil
+	return &matches[0], nil
 }
 
 // reportSupersededPRs names every release pull request still open on a
