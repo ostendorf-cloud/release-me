@@ -185,17 +185,10 @@ func doPRComponent(
 	ctx context.Context, dir string, cfg config.Config, comp config.ResolvedComponent, familyTagPrefixes []string, rel release,
 	owner, repoName, base string, f forge.Forge, logger *slog.Logger, dryRun, multi bool, stdout io.Writer,
 ) error {
-	existingList, err := f.PullRequests(ctx, owner, repoName, comp.Branch, "open")
+	existing, err := openReleasePR(ctx, f, owner, repoName, comp.Branch, base, "component "+comp.Name,
+		func(line string) { printLine(stdout, comp.Name, multi, line) }, logger)
 	if err != nil {
-		return fmt.Errorf("release-me: component %s: list release pull requests: %w", comp.Name, err)
-	}
-	var existing *forge.PullRequest
-	if len(existingList) > 0 {
-		existing = &existingList[0]
-		if len(existingList) > 1 {
-			logger.Warn("more than one open release pull request, using the first",
-				"component", comp.Name, "head", comp.Branch, "count", len(existingList), "number", existing.Number)
-		}
+		return err
 	}
 
 	if existing == nil {
@@ -368,17 +361,10 @@ func doPRLocked(
 		names = append(names, m.comp.Name)
 	}
 
-	existingList, err := f.PullRequests(ctx, owner, repoName, branch, "open")
+	existing, err := openReleasePR(ctx, f, owner, repoName, branch, base, "locked family",
+		func(line string) { fmt.Fprintln(stdout, line) }, logger)
 	if err != nil {
-		return fmt.Errorf("release-me: locked family: list release pull requests: %w", err)
-	}
-	var existing *forge.PullRequest
-	if len(existingList) > 0 {
-		existing = &existingList[0]
-		if len(existingList) > 1 {
-			logger.Warn("more than one open locked release pull request, using the first",
-				"head", branch, "count", len(existingList), "number", existing.Number)
-		}
+		return err
 	}
 
 	if existing == nil {
