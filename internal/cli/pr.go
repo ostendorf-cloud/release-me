@@ -961,9 +961,11 @@ func filesAt(files []config.File, version string) []fileUpdate {
 // against a temporary worktree checked out at dir's HEAD, together with
 // whether it differs from what the release branch currently carries.
 type releasePlan struct {
-	dir          string
-	tmp          string
-	changelogs   []changelogUpdate
+	dir        string
+	tmp        string
+	changelogs []changelogUpdate
+	// desiredFiles is the new content per release file, keyed by the path
+	// releaseFileTarget resolves the listed one to.
 	desiredFiles map[string]string
 	changed      bool
 	cleanedUp    bool
@@ -973,8 +975,10 @@ type releasePlan struct {
 // for every entry of changelogs and files, and compares it against
 // branch's current tip, fetched into compareRef. A branch that does not
 // exist on the remote yet is always "changed": there is nothing to compare
-// it against. Several entries naming the same file apply one after another
-// to the same content, so each one's own key or marker keeps its update:
+// it against. desiredFiles is keyed by the resolved target, so several
+// entries naming the same file, by its path or through a symlink, apply one
+// after another to the same content, and each one's own key or marker keeps
+// its update:
 // config refuses two independently versioned components bumping the same
 // key, or both a marker, in one file, and in locked and linked versioning
 // every entry carries the same version, so no entry overwrites another's.
@@ -1008,13 +1012,14 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 	plan.desiredFiles = make(map[string]string, len(files))
 	for _, fu := range files {
 		file, version := fu.file, fu.version
-		content, seen := plan.desiredFiles[file.Path]
+		target, err := releaseFileTarget(ctx, tmp, file.Path)
+		if err != nil {
+			plan.cleanup(ctx)
+			return nil, fmt.Errorf("release-me: read %s: %w", file.Path, err)
+		}
+		content, seen := plan.desiredFiles[target]
 		if !seen {
-			stored, exists, err := readStored(ctx, tmp, file.Path)
-			if err != nil {
-				plan.cleanup(ctx)
-				return nil, fmt.Errorf("release-me: read %s: %w", file.Path, err)
-			}
+			stored, exists := gitShowFile(ctx, tmp, "HEAD", target)
 			if !exists {
 				plan.cleanup(ctx)
 				return nil, fmt.Errorf("release-me: read %s: file does not exist", file.Path)
@@ -1027,7 +1032,7 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 				plan.cleanup(ctx)
 				return nil, fmt.Errorf("release-me: file %s: %s: %w", file.Path, fu.what, err)
 			}
-			plan.desiredFiles[file.Path] = newContent
+			plan.desiredFiles[target] = newContent
 			continue
 		}
 		entry, ok := updater.Updaters[file.Updater]
@@ -1043,7 +1048,7 @@ func planReleaseBranch(ctx context.Context, dir string, changelogs []changelogUp
 			}
 			return nil, fmt.Errorf("release-me: file %s: %w", file.Path, err)
 		}
-		plan.desiredFiles[file.Path] = newContent
+		plan.desiredFiles[target] = newContent
 	}
 
 	plan.changed = !sameAsReleaseBranch(ctx, tmp, plan.changelogs, plan.desiredFiles, branch)
@@ -1083,7 +1088,10 @@ func prependSection(baseline, section string) string {
 
 // sameAsReleaseBranch reports whether every changelogs entry, at its own
 // version, and every desiredFiles entry already match branch's current
-// tip. It fetches the branch into compareRef to read it; a branch that
+// tip. A changelog is read where write puts it, at the target
+// releaseFileTarget resolves its path to. A skipped changelog must be as at
+// HEAD, both at its path and at that target, except where another entry
+// writes. It fetches the branch into compareRef to read it; a branch that
 // does not exist remotely yet, or any read failure, is reported as not
 // matching. A changelog heading whose version differs from c's counts as not
 // matching too, even when the entries underneath read the same: a
@@ -1104,16 +1112,33 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 		return false
 	}
 
+	written := make(map[string]bool, len(changelogs)+len(desiredFiles))
+	for path := range desiredFiles {
+		written[path] = true
+	}
 	for _, c := range changelogs {
 		if c.skip {
-			branchContent, branchExists := gitShowFile(ctx, tmp, compareRef, c.path)
-			headContent, headExists := gitShowFile(ctx, tmp, "HEAD", c.path)
-			if branchExists != headExists || branchContent != headContent {
+			continue
+		}
+		target, err := releaseFileTarget(ctx, tmp, c.path)
+		if err != nil {
+			return false
+		}
+		written[target] = true
+	}
+
+	for _, c := range changelogs {
+		if c.skip {
+			if !unchangedOnBranch(ctx, tmp, c.path, written) {
 				return false
 			}
 			continue
 		}
-		changelogContent, ok := gitShowFile(ctx, tmp, compareRef, c.path)
+		target, err := releaseFileTarget(ctx, tmp, c.path)
+		if err != nil {
+			return false
+		}
+		changelogContent, ok := gitShowFile(ctx, tmp, compareRef, target)
 		if !ok {
 			return false
 		}
@@ -1135,6 +1160,30 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 	for path, want := range desiredFiles {
 		got, ok := gitShowFile(ctx, tmp, compareRef, path)
 		if !ok || got != want {
+			return false
+		}
+	}
+	return true
+}
+
+// unchangedOnBranch reports whether compareRef holds what HEAD holds for a
+// skipped changelog: at path, which shows a link that was changed, and at
+// the target of that link, which shows a section left behind. A path in
+// written is another entry's to compare. A path releaseFileTarget refuses is
+// compared as listed only, since nothing is written through it.
+func unchangedOnBranch(ctx context.Context, tmp, path string, written map[string]bool) bool {
+	path = stdpath.Clean(filepath.ToSlash(path))
+	paths := []string{path}
+	if target, err := releaseFileTarget(ctx, tmp, path); err == nil && target != path {
+		paths = append(paths, target)
+	}
+	for _, p := range paths {
+		if written[p] {
+			continue
+		}
+		branchContent, branchExists := gitShowFile(ctx, tmp, compareRef, p)
+		headContent, headExists := gitShowFile(ctx, tmp, "HEAD", p)
+		if branchExists != headExists || branchContent != headContent {
 			return false
 		}
 	}
@@ -1240,8 +1289,8 @@ func (p *releasePlan) write(
 		set(path, p.desiredFiles[path])
 	}
 
-	// A symlink and its target both listed resolve to one path, which gets
-	// one tree entry: the later one wins, as it did writing to disk.
+	// A changelog and a file entry can resolve to one path, which gets one
+	// tree entry: the later one wins, as it did writing to disk.
 	files := make([]forge.CommitFile, 0, len(order))
 	entry := make(map[string]int, len(order))
 	for _, path := range order {

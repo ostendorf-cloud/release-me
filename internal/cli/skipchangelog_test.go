@@ -138,11 +138,15 @@ func TestEnablingSkipChangelogDiscardsExistingBranchEdits(t *testing.T) {
 	for _, tt := range []struct {
 		name             string
 		shared, existing bool
+		// linked makes the changelog a link to a file next to it.
+		linked bool
 	}{
-		{"single absent changelog", false, false},
-		{"single existing changelog", false, true},
-		{"mixed shared absent changelog", true, false},
-		{"mixed shared existing changelog", true, true},
+		{"single absent changelog", false, false, false},
+		{"single existing changelog", false, true, false},
+		{"mixed shared absent changelog", true, false, false},
+		{"mixed shared existing changelog", true, true, false},
+		{"single linked changelog", false, true, true},
+		{"mixed shared linked changelog", true, true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir, origin := newPRRepo(t)
@@ -155,11 +159,19 @@ func TestEnablingSkipChangelogDiscardsExistingBranchEdits(t *testing.T) {
 				files = map[string]string{"api/main.go": "package api\n", "web/index.html": "<p>web</p>\n"}
 			}
 			const baseline = "# Changelog\n\nWritten by hand.\n"
+			// stored is the file that holds the changelog.
+			stored := path
+			if tt.linked {
+				stored = filepath.ToSlash(filepath.Join(filepath.Dir(path), "HISTORY.md"))
+			}
 			if tt.existing {
-				files[path] = baseline
+				files[stored] = baseline
 			}
 			writeConfig(t, dir, yaml)
 			writeFiles(t, dir, "chore: scaffold", files)
+			if tt.linked {
+				commitLink(t, dir, path, "HISTORY.md")
+			}
 			if tt.shared {
 				writeFiles(t, dir, "feat: add endpoint", map[string]string{"api/new.go": "package api\n"})
 				writeFiles(t, dir, "feat: add page", map[string]string{"web/new.html": "<p>new</p>\n"})
@@ -194,11 +206,11 @@ func TestEnablingSkipChangelogDiscardsExistingBranchEdits(t *testing.T) {
 			if tip == old {
 				t.Fatal("release branch still contains the generated changelog edit")
 			}
-			if got := bareFileExists(t, origin, mainBranch, path); got != tt.existing {
+			if got := bareFileExists(t, origin, mainBranch, stored); got != tt.existing {
 				t.Fatalf("changelog exists = %v, want %v", got, tt.existing)
 			}
 			if tt.existing {
-				if got := showBareFile(t, origin, mainBranch, path); got != baseline {
+				if got := showBareFile(t, origin, mainBranch, stored); got != baseline {
 					t.Fatalf("changelog = %q, want original %q", got, baseline)
 				}
 			}
