@@ -208,8 +208,8 @@ and the release pull requests.
 
 ### 4. Plan, then write
 
-Show the final `release-me.yaml`, the table, and the workflow diff, then change after
-confirmation:
+Show the final `release-me.yaml`, the table, the labels the repository lacks and the workflow
+diff, then change after confirmation:
 
 - Copy the settled translation from the temporary directory to
   `release-me.yaml` at the repository root.
@@ -248,9 +248,13 @@ confirmation:
   Read `prs` there. Its JSON is release-me's own shape, not release-please's: a consumer
   reading `headBranchName`, `title` or `labels` off it reads `branch` or asks the API.
 - Carry release-please's labels over by name, every one of a comma separated
-  `label`, `release-label` and `extra-label`. Each one `release-me.yaml` names and
-  `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'` lacks is listed for the human
-  to create. Labels are repository settings, and the skill creates none.
+  `label`, `release-label` and `extra-label`. Compare every label `release-me.yaml` configures,
+  pending, tagged, extra and each pre-release type that is on, against
+  `gh api repos/{owner}/{repo}/labels --paginate --jq '.[].name'`. A pre-release type set to
+  `false` has no label. List each missing one in the plan as a label release-me will create:
+  `check` and `pr` create it, because `labels.create-missing` defaults to `true`. When the human
+  wants to create the labels, write `labels.create-missing: false`, and the human creates them
+  before step 5.
 - Remove `release-please-config.json`, `.release-please-manifest.json`, the
   release-please workflow steps and every tagging step of the repository's own that step 1
   found, since release-me tags the merge commit itself even with `skip-github-release` on.
@@ -270,6 +274,9 @@ mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me next
 mise exec ubi:ostendorf-cloud/release-me@<version> -- release-me changelog
 ```
 
+- `check` creates every missing label in the repository, so run it only after the human
+  confirmed the plan in step 4. With `labels.create-missing: false` it fails and names each
+  missing label instead.
 - `check` passes. It needs the token in the environment. Without one locally, report the check
   as still open instead of calling the migration proven.
 - `next` continues every component from its last release-please tag. A component at its
@@ -283,4 +290,5 @@ Done when the three outputs are shown to the human.
 - Hand the change over uncommitted, and the human commits and pushes it, ideally with no release
   pull request of either tool open.
 - Tags come from release-me, or from the human's explicit choice in step 3.
-- Labels and other repository settings are reported, never changed.
+- Repository settings are reported, never changed. The one exception is the missing labels that
+  `check` creates after the plan is confirmed.
