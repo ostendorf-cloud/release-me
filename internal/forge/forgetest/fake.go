@@ -22,7 +22,8 @@ type Response struct {
 
 // ListResponse configures what PullRequests returns for one head and state:
 // PullRequests, or Err when it is set. An entry whose URL is empty is
-// returned with the GitHub-shaped URL CreatePullRequest would give it.
+// returned with the GitHub-shaped URL CreatePullRequest would give it, one
+// whose TargetBranch is empty with the default branch as its target.
 type ListResponse struct {
 	Head         string
 	State        string
@@ -129,8 +130,8 @@ type Fake struct {
 	// a permission the token lacks, a rate limit or any other reason.
 	CreateLabelErr error
 
-	// DefaultBranchName is what DefaultBranch returns, unless
-	// DefaultBranchErr is set.
+	// DefaultBranchName is what DefaultBranch returns, "main" when it is
+	// empty, unless DefaultBranchErr is set.
 	DefaultBranchName string
 
 	// DefaultBranchErr, when set, is returned by DefaultBranch instead of
@@ -150,6 +151,11 @@ type Fake struct {
 	// MergeCommits maps a pull request number to the SHA MergeCommit
 	// returns for it.
 	MergeCommits map[int]string
+
+	// NotOnBranch is the set of pull request numbers whose merge commit
+	// MergeCommit reports as missing from the base branch, with
+	// forge.ErrNotOnBranch.
+	NotOnBranch map[int]bool
 
 	// ExistingTags is the set of tag names CreateTag treats as already
 	// present, returning forge.ErrTagExists instead of recording a call,
@@ -284,7 +290,8 @@ func (f *Fake) PullRequest(_ context.Context, _, _ string, number int) (forge.Pu
 
 // PullRequests implements forge.Forge. Every entry left without a URL in
 // its fixture gets the one CreatePullRequest and UpdatePullRequest return,
-// the same as the GitHub implementation filling URL on every path.
+// the same as the GitHub implementation filling URL on every path. An
+// entry without a TargetBranch gets the default branch.
 func (f *Fake) PullRequests(_ context.Context, owner, repo, head, state string) ([]forge.PullRequest, error) {
 	for _, r := range f.ListResponses {
 		if r.Head == head && r.State == state {
@@ -298,6 +305,9 @@ func (f *Fake) PullRequests(_ context.Context, owner, repo, head, state string) 
 			for i, pr := range r.PullRequests {
 				if pr.URL == "" {
 					pr.URL = pullRequestURL(owner, repo, pr.Number)
+				}
+				if pr.TargetBranch == "" {
+					pr.TargetBranch = f.defaultBranch()
 				}
 				prs[i] = pr
 			}
@@ -317,7 +327,9 @@ func (f *Fake) CreatePullRequest(
 		Owner: owner, Repo: repo, Base: base, Head: head, Title: title, Body: body, Labels: labels, Draft: draft,
 	})
 	f.setPRLabels(number, labels)
-	return forge.PullRequest{Number: number, Title: title, Body: body, Labels: labels, URL: pullRequestURL(owner, repo, number)}, nil
+	return forge.PullRequest{
+		Number: number, Title: title, Body: body, Labels: labels, URL: pullRequestURL(owner, repo, number), TargetBranch: base,
+	}, nil
 }
 
 // UpdatePullRequest implements forge.Forge. It never touches labels.
@@ -385,7 +397,15 @@ func (f *Fake) DefaultBranch(_ context.Context, _, _ string) (string, error) {
 	if f.DefaultBranchErr != nil {
 		return "", f.DefaultBranchErr
 	}
-	return f.DefaultBranchName, nil
+	return f.defaultBranch(), nil
+}
+
+// defaultBranch is DefaultBranchName, "main" when it is empty.
+func (f *Fake) defaultBranch() string {
+	if f.DefaultBranchName == "" {
+		return "main"
+	}
+	return f.DefaultBranchName
 }
 
 // CreateTag implements forge.Forge.
@@ -463,7 +483,10 @@ func (f *Fake) release(owner, repo, tag string, draft bool) forge.Release {
 }
 
 // MergeCommit implements forge.Forge.
-func (f *Fake) MergeCommit(_ context.Context, _, _ string, number int) (string, error) {
+func (f *Fake) MergeCommit(_ context.Context, _, _ string, number int, _ string) (string, error) {
+	if f.NotOnBranch[number] {
+		return "", forge.ErrNotOnBranch
+	}
 	return f.MergeCommits[number], nil
 }
 

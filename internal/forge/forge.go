@@ -25,6 +25,10 @@ var ErrTagExists = errors.New("tag already exists")
 // release for a tag that already has one.
 var ErrReleaseExists = errors.New("release already exists")
 
+// ErrNotOnBranch is returned by MergeCommit when the base branch does not
+// contain the commit a pull request was merged as.
+var ErrNotOnBranch = errors.New("commit is not on the base branch")
+
 // ErrReleaseNotFound is returned when Release is asked about a tag that
 // has no release at all.
 var ErrReleaseNotFound = errors.New("release not found")
@@ -57,6 +61,9 @@ type PullRequest struct {
 	URL     string
 	Merged  bool
 	HeadSHA string
+	// TargetBranch is the branch the pull request merges into, "" when the
+	// forge does not report one.
+	TargetBranch string
 	// Author is the login of the account that opened the pull request,
 	// without "@", "" when the forge does not report one.
 	Author string
@@ -131,7 +138,8 @@ type Forge interface {
 
 	// PullRequests lists pull requests with the given head branch and
 	// state, "open" or "closed". "closed" includes the merged ones, as on
-	// GitHub, whatever the forge calls them.
+	// GitHub, whatever the forge calls them. It lists only pull requests
+	// whose head branch is in the repository itself, never one from a fork.
 	PullRequests(ctx context.Context, owner, repo, head, state string) ([]PullRequest, error)
 
 	// CreatePullRequest opens a pull request from head onto base, with the
@@ -205,8 +213,10 @@ type Forge interface {
 	Release(ctx context.Context, owner, repo, tag string) (Release, error)
 
 	// MergeCommit returns the SHA of the commit a merged pull request was
-	// merged as.
-	MergeCommit(ctx context.Context, owner, repo string, number int) (string, error)
+	// merged as. base is the branch it must have landed on: an
+	// implementation whose forge lets a merged pull request change its
+	// target checks the commit itself and returns ErrNotOnBranch.
+	MergeCommit(ctx context.Context, owner, repo string, number int, base string) (string, error)
 
 	// CreateComment posts body as a new comment on pull request number: a
 	// release pull request's own comment thread, not a threaded reply to

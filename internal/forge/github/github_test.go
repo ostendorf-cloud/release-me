@@ -55,7 +55,8 @@ func TestPullRequest(t *testing.T) {
 					"body": "adds release-me next",
 					"html_url": "https://github.com/owner/repo/pull/5",
 					"labels": [{"name": "release: pending"}, {"name": "feature"}],
-					"user": {"login": "octocat"}
+					"user": {"login": "octocat"},
+					"base": {"ref": "main"}
 				}`)
 			},
 			want: forge.PullRequest{
@@ -65,6 +66,8 @@ func TestPullRequest(t *testing.T) {
 				Labels: []string{"release: pending", "feature"},
 				URL:    "https://github.com/owner/repo/pull/5",
 				Author: "octocat",
+
+				TargetBranch: "main",
 			},
 		},
 		{
@@ -135,8 +138,8 @@ func TestPullRequests(t *testing.T) {
 			t.Errorf("state query = %q, want %q", got, "closed")
 		}
 		fmt.Fprint(w, `[
-			{"number": 9, "title": "chore(main): release v0.2.0"},
-			{"number": 7, "title": "chore(main): release v0.1.0", "merged_at": "2026-01-02T03:04:05Z"}
+			{"number": 9, "title": "chore(main): release v0.2.0", "base": {"ref": "develop"}},
+			{"number": 7, "title": "chore(main): release v0.1.0", "merged_at": "2026-01-02T03:04:05Z", "base": {"ref": "main"}}
 		]`)
 	})
 	f := newTestForge(t, mux)
@@ -146,8 +149,8 @@ func TestPullRequests(t *testing.T) {
 		t.Fatalf("PullRequests() error = %v", err)
 	}
 	want := []forge.PullRequest{
-		{Number: 9, Title: "chore(main): release v0.2.0", Labels: []string{}},
-		{Number: 7, Title: "chore(main): release v0.1.0", Labels: []string{}, Merged: true},
+		{Number: 9, Title: "chore(main): release v0.2.0", Labels: []string{}, TargetBranch: "develop"},
+		{Number: 7, Title: "chore(main): release v0.1.0", Labels: []string{}, Merged: true, TargetBranch: "main"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("PullRequests() = %+v, want %+v", got, want)
@@ -176,7 +179,8 @@ func TestPullRequestsListedMergeTimestampDrivesRelease(t *testing.T) {
 			"labels": [{"name": "release: pending"}, {"name": "release: rc"}],
 			"html_url": "https://github.com/owner/repo/pull/19",
 			"merged_at": "2026-01-02T03:04:05Z",
-			"head": {"sha": "cafefeed"}
+			"head": {"sha": "cafefeed"},
+			"base": {"ref": "main"}
 		}]`)
 	})
 	mux.HandleFunc("/api/v3/repos/owner/repo/pulls/19", func(w http.ResponseWriter, _ *http.Request) {
@@ -209,7 +213,7 @@ func TestPullRequestsListedMergeTimestampDrivesRelease(t *testing.T) {
 		PreRelease: map[string]string{"alpha": "release: alpha", "beta": "release: beta", "rc": "release: rc"},
 	}
 
-	results, err := release.Run(context.Background(), f, "owner", "repo", comp, labels, false, false, slog.New(slog.DiscardHandler))
+	results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, labels, false, false, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("release.Run() error = %v", err)
 	}
@@ -895,7 +899,7 @@ func TestMergeCommitReturnsTheMergeCommitSHA(t *testing.T) {
 	})
 	f := newTestForge(t, mux)
 
-	got, err := f.MergeCommit(context.Background(), "owner", "repo", 12)
+	got, err := f.MergeCommit(context.Background(), "owner", "repo", 12, "main")
 	if err != nil {
 		t.Fatalf("MergeCommit() error = %v", err)
 	}

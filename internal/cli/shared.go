@@ -111,7 +111,7 @@ func doPRShared(
 			if _, ok := own[legacy]; !ok {
 				continue
 			}
-			deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, legacy, cfg, logger)
+			deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, legacy, base, cfg, logger)
 			if err != nil {
 				return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 			}
@@ -135,7 +135,7 @@ func doPRShared(
 		return err
 	}
 	if existing == nil {
-		deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, branch, cfg, logger)
+		deferral, err := mergedReleaseDeferral(ctx, f, owner, repoName, branch, base, cfg, logger)
 		if err != nil {
 			return fmt.Errorf("release-me: %s: %w", sharedWho, err)
 		}

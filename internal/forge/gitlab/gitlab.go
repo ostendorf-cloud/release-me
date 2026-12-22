@@ -88,7 +88,11 @@ type mergeRequest struct {
 	// SquashCommitSHA is the squash commit, empty until merged.
 	SquashCommitSHA string `json:"squash_commit_sha"`
 	TargetBranch    string `json:"target_branch"`
-	Draft           bool   `json:"draft"`
+	// SourceProjectID differs from TargetProjectID for a merge request
+	// from a fork, and is null, read as 0, once the fork is deleted.
+	SourceProjectID int  `json:"source_project_id"`
+	TargetProjectID int  `json:"target_project_id"`
+	Draft           bool `json:"draft"`
 	Author          struct {
 		Username string `json:"username"`
 	} `json:"author"`
@@ -133,7 +137,9 @@ func toPullRequest(mr mergeRequest) forge.PullRequest {
 		URL:     mr.WebURL,
 		Merged:  mr.State == "merged",
 		HeadSHA: mr.SHA,
-		Author:  mr.Author.Username,
+
+		TargetBranch: mr.TargetBranch,
+		Author:       mr.Author.Username,
 	}
 }
 
@@ -165,7 +171,8 @@ func (f *Forge) PullRequest(ctx context.Context, owner, repo string, number int)
 	return toPullRequest(mr), nil
 }
 
-// PullRequests implements forge.Forge.
+// PullRequests implements forge.Forge. GitLab's source branch filter also
+// matches a merge request from a fork, which is left out.
 func (f *Forge) PullRequests(ctx context.Context, owner, repo, head, state string) ([]forge.PullRequest, error) {
 	var out []forge.PullRequest
 	for _, glState := range toGitLabStates(state) {
@@ -186,6 +193,9 @@ func (f *Forge) PullRequests(ctx context.Context, owner, repo, head, state strin
 				return nil, fmt.Errorf("gitlab: list %s merge requests for %s: %w", glState, head, err)
 			}
 			for _, mr := range mrs {
+				if mr.SourceProjectID != mr.TargetProjectID {
+					continue
+				}
 				out = append(out, toPullRequest(mr))
 			}
 			page = resp.Header.Get("X-Next-Page")
@@ -523,47 +533,54 @@ func (f *Forge) Release(ctx context.Context, owner, repo, tag string) (forge.Rel
 	return f.toRelease(owner, repo, tag, r), nil
 }
 
-// MergeCommit implements forge.Forge.
-func (f *Forge) MergeCommit(ctx context.Context, owner, repo string, number int) (string, error) {
+// MergeCommit implements forge.Forge. The commit is checked to be on base,
+// whatever target the merge request reports: GitLab before 19.5 lets the
+// target of a merged merge request be changed.
+func (f *Forge) MergeCommit(ctx context.Context, owner, repo string, number int, base string) (string, error) {
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", projectPath(owner, repo), number)
 
 	var mr mergeRequest
 	if _, err := f.do(ctx, http.MethodGet, path, nil, &mr); err != nil {
 		return "", fmt.Errorf("gitlab: get merge request !%d: %w", number, err)
 	}
-	// A fast-forward merge without squash makes neither a merge commit nor a
-	// squash commit: GitLab leaves both fields null, and the head of the
-	// source branch (sha) is the commit that landed.
 	sha := mr.MergeCommitSHA
 	if sha == "" {
 		sha = mr.SquashCommitSHA
 	}
-	if sha != "" {
-		return sha, nil
+	// A fast-forward merge without squash makes neither a merge commit nor a
+	// squash commit: GitLab leaves both fields null, and the head of the
+	// source branch (sha) is the commit that landed.
+	if sha == "" && mr.State == "merged" {
+		sha = mr.SHA
 	}
-	if mr.State != "merged" || mr.SHA == "" || mr.TargetBranch == "" {
+	if sha == "" {
 		return "", fmt.Errorf("gitlab: merge request !%d: no merge commit SHA, state %q: it is not merged or its merge method left none", number, mr.State)
 	}
-	if err := f.checkOnBranch(ctx, owner, repo, mr.SHA, mr.TargetBranch); err != nil {
+	if err := f.checkOnBranch(ctx, owner, repo, sha, base); err != nil {
 		return "", fmt.Errorf("gitlab: merge request !%d: %w", number, err)
 	}
-	return mr.SHA, nil
+	return sha, nil
 }
 
-// checkOnBranch returns an error unless branch contains the commit sha, which
-// is the case exactly when the merge base of the two is that commit.
+// checkOnBranch returns forge.ErrNotOnBranch unless branch contains the
+// commit sha, which is the case exactly when the merge base of the two is
+// that commit. The branch is named in full: GitLab resolves a short name to
+// a tag of that name before the branch.
 func (f *Forge) checkOnBranch(ctx context.Context, owner, repo, sha, branch string) error {
-	query := url.Values{"refs[]": {sha, branch}}
+	query := url.Values{"refs[]": {sha, "refs/heads/" + branch}}
 	path := fmt.Sprintf("/projects/%s/repository/merge_base?%s", projectPath(owner, repo), query.Encode())
 
 	var base struct {
 		ID string `json:"id"`
 	}
-	if _, err := f.do(ctx, http.MethodGet, path, nil, &base); err != nil {
+	resp, err := f.do(ctx, http.MethodGet, path, nil, &base)
+	// Two histories without a common commit have no merge base at all.
+	unrelated := resp != nil && resp.StatusCode == http.StatusNotFound && strings.Contains(string(resp.Body), "Merge Base")
+	if err != nil && !unrelated {
 		return fmt.Errorf("check that commit %s is on branch %s: %w", sha, branch, err)
 	}
-	if base.ID != sha {
-		return fmt.Errorf("commit %s is not on branch %s", sha, branch)
+	if unrelated || base.ID != sha {
+		return fmt.Errorf("commit %s, branch %s: %w", sha, branch, forge.ErrNotOnBranch)
 	}
 	return nil
 }
