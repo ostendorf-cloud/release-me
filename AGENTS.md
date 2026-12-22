@@ -64,7 +64,9 @@ task run -- next     # run the CLI from source
 - Nothing in the core writes to the repository. Updaters return the new content, the command
   layer writes it.
 - Tests: table driven, a fake forge, generated git repositories in a temporary directory, no
-  network. Test names state the behavior. Fixtures look like real data.
+  network. Test names state the behavior. Fixtures look like real data. Tests and scripts with
+  scratch repositories hide the global and system git config, through `ISOLATED` of
+  `scripts/isolated_git.py` in Python and `TestMain` in Go.
 - Errors wrap with `%w` and name the component and the pull request where one is involved.
 - Logging through `log/slog`, configured in `main`, quiet by default, `--verbose` for debug.
 - Secrets never reach a log line or an error message. The token is read from the environment.
