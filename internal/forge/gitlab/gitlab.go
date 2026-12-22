@@ -87,6 +87,7 @@ type mergeRequest struct {
 	MergeCommitSHA string   `json:"merge_commit_sha"`
 	// SquashCommitSHA is the squash commit, empty until merged.
 	SquashCommitSHA string `json:"squash_commit_sha"`
+	TargetBranch    string `json:"target_branch"`
 	Draft           bool   `json:"draft"`
 	Author          struct {
 		Username string `json:"username"`
@@ -530,18 +531,41 @@ func (f *Forge) MergeCommit(ctx context.Context, owner, repo string, number int)
 	if _, err := f.do(ctx, http.MethodGet, path, nil, &mr); err != nil {
 		return "", fmt.Errorf("gitlab: get merge request !%d: %w", number, err)
 	}
-	// GitLab documents merge_commit_sha as null until the merge request is
-	// merged, and squash_commit_sha as the squash commit. A merge method
-	// that makes no merge commit may leave the first empty (unverified
-	// against a real instance), so the squash commit stands in for it.
+	// A fast-forward merge without squash makes neither a merge commit nor a
+	// squash commit: GitLab leaves both fields null, and the head of the
+	// source branch (sha) is the commit that landed.
 	sha := mr.MergeCommitSHA
 	if sha == "" {
 		sha = mr.SquashCommitSHA
 	}
-	if sha == "" {
+	if sha != "" {
+		return sha, nil
+	}
+	if mr.State != "merged" || mr.SHA == "" || mr.TargetBranch == "" {
 		return "", fmt.Errorf("gitlab: merge request !%d: no merge commit SHA, state %q: it is not merged or its merge method left none", number, mr.State)
 	}
-	return sha, nil
+	if err := f.checkOnBranch(ctx, owner, repo, mr.SHA, mr.TargetBranch); err != nil {
+		return "", fmt.Errorf("gitlab: merge request !%d: %w", number, err)
+	}
+	return mr.SHA, nil
+}
+
+// checkOnBranch returns an error unless branch contains the commit sha, which
+// is the case exactly when the merge base of the two is that commit.
+func (f *Forge) checkOnBranch(ctx context.Context, owner, repo, sha, branch string) error {
+	query := url.Values{"refs[]": {sha, branch}}
+	path := fmt.Sprintf("/projects/%s/repository/merge_base?%s", projectPath(owner, repo), query.Encode())
+
+	var base struct {
+		ID string `json:"id"`
+	}
+	if _, err := f.do(ctx, http.MethodGet, path, nil, &base); err != nil {
+		return fmt.Errorf("check that commit %s is on branch %s: %w", sha, branch, err)
+	}
+	if base.ID != sha {
+		return fmt.Errorf("commit %s is not on branch %s", sha, branch)
+	}
+	return nil
 }
 
 // CreateComment implements forge.Forge as a note on the merge request.
