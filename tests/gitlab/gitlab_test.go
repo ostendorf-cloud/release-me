@@ -70,6 +70,8 @@ type mergeRequest struct {
 	SourceBranch    string   `json:"source_branch"`
 	Labels          []string `json:"labels"`
 	MergeCommitSHA  string   `json:"merge_commit_sha"`
+	SquashCommitSHA string   `json:"squash_commit_sha"`
+	SHA             string   `json:"sha"`
 	DetailedMergeSt string   `json:"detailed_merge_status"`
 }
 
@@ -182,6 +184,41 @@ func TestReleaseMeAgainstGitLab(t *testing.T) {
 		}
 		if releases := g.releaseTags(t); !slices.Equal(releases, []string{"v0.2.0"}) {
 			t.Errorf("releases = %v, want exactly v0.2.0", releases)
+		}
+	})
+
+	// This changes the merge method of the project, so it stays the last subtest.
+	t.Run("run tags and releases after a fast-forward merge without squash", func(t *testing.T) {
+		g.api(t, http.MethodPut, "/projects/"+projectID(),
+			map[string]any{"merge_method": "ff", "squash_option": "never"}, nil)
+		g.commit(t, "main", "", "feat: add a farewell", map[string]string{"farewell.txt": "bye\n"})
+		g.releaseMe(t, "run")
+		next := g.onlyOpenReleaseRequest(t)
+		if !strings.Contains(next.Title, "0.3.0") {
+			t.Errorf("title %q does not name 0.3.0", next.Title)
+		}
+		g.waitMergeable(t, next.IID)
+		merged := g.mergeUntil(t, next.IID, func(mr mergeRequest) bool { return mr.State == "merged" })
+		t.Logf("fast-forward merge of !%d: merge_commit_sha=%q squash_commit_sha=%q sha=%q",
+			merged.IID, merged.MergeCommitSHA, merged.SquashCommitSHA, merged.SHA)
+		// The head of main is the head of the source branch only after a fast-forward.
+		if head := g.branchHead(t, "main"); head != merged.SHA {
+			t.Fatalf("main is at %s, the source branch head is %s: the merge was no fast-forward", head, merged.SHA)
+		}
+		g.releaseMe(t, "run")
+
+		if got := g.tag(t, "v0.3.0").Commit.ID; got != merged.SHA {
+			t.Errorf("tag v0.3.0 points at %s, the merged commit is %s", got, merged.SHA)
+		}
+		if releases := g.releaseTags(t); !slices.Contains(releases, "v0.3.0") {
+			t.Errorf("releases = %v, want v0.3.0 among them", releases)
+		}
+		after := g.mergeRequest(t, next.IID)
+		if !slices.Contains(after.Labels, "release: tagged") {
+			t.Errorf("merged request labels %v lack the tagged label", after.Labels)
+		}
+		if slices.Contains(after.Labels, "release: pending") {
+			t.Errorf("merged request labels %v still carry the pending label", after.Labels)
 		}
 	})
 }
@@ -529,14 +566,23 @@ func (g *instance) waitMergeable(t *testing.T, iid int) {
 	}
 }
 
+// merge merges a merge request and waits until GitLab names its merge commit.
 func (g *instance) merge(t *testing.T, iid int) mergeRequest {
+	t.Helper()
+	return g.mergeUntil(t, iid, func(mr mergeRequest) bool {
+		return mr.State == "merged" && mr.MergeCommitSHA != ""
+	})
+}
+
+// mergeUntil merges a merge request and polls it until done accepts it.
+func (g *instance) mergeUntil(t *testing.T, iid int, done func(mergeRequest) bool) mergeRequest {
 	t.Helper()
 	var merged mergeRequest
 	g.api(t, http.MethodPut, fmt.Sprintf("/projects/%s/merge_requests/%d/merge", projectID(), iid), map[string]any{}, &merged)
 	deadline := time.Now().Add(time.Minute)
 	for tick := time.NewTicker(time.Second); ; <-tick.C {
 		merged = g.mergeRequest(t, iid)
-		if merged.State == "merged" && merged.MergeCommitSHA != "" {
+		if done(merged) {
 			tick.Stop()
 			return merged
 		}
