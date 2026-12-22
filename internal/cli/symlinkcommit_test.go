@@ -403,3 +403,97 @@ func TestDoPRLeavesTheReleaseBranchAloneWithLinkedReleaseFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestDoPRRefusesChangelogsThatAreLinksToOneFile(t *testing.T) {
+	const components = "components:\n  a:\n    path: a\n  b:\n    path: b\n"
+	const older = "# Changelog\n\nolder entries\n"
+	twoLinks := [][2]string{{"a/CHANGELOG.md", "../shared.md"}, {"b/CHANGELOG.md", "../shared.md"}}
+	for _, tc := range []struct {
+		name, versioning, component string
+		links                       [][2]string
+		target                      string
+		onlyA                       bool
+	}{
+		{name: "two links, locked", versioning: "locked", links: twoLinks, target: "shared.md"},
+		{
+			name: "a regular file and a link to it, locked", versioning: "locked",
+			links: [][2]string{{"b/CHANGELOG.md", "../a/CHANGELOG.md"}}, target: "a/CHANGELOG.md",
+		},
+		{name: "independent, one pull request per component", versioning: "independent", links: twoLinks, target: "shared.md"},
+		{name: "linked, one pull request per component", versioning: "linked", links: twoLinks, target: "shared.md"},
+		{name: "one component chosen", versioning: "independent", component: "a", links: twoLinks, target: "shared.md"},
+		{name: "only one component releases", versioning: "independent", links: twoLinks, target: "shared.md", onlyA: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+				dir, origin := newPRRepo(t)
+				runGit(t, dir, "config", "core.symlinks", symlinks)
+				writeConfig(t, dir, "versioning: "+tc.versioning+"\n"+components)
+				writeFiles(t, dir, "chore: scaffold", map[string]string{
+					"shared.md": older, "a/CHANGELOG.md": older, "a/main.go": "package a\n", "b/main.go": "package b\n",
+				})
+				for _, link := range tc.links {
+					commitLink(t, dir, link[0], link[1])
+				}
+				tagRepo(t, dir)
+				writeFiles(t, dir, "feat: add to a", map[string]string{"a/new.go": "package a\n"})
+				if !tc.onlyA {
+					writeFiles(t, dir, "feat: add to b", map[string]string{"b/new.go": "package b\n"})
+				}
+				cfg, err := config.Load(filepath.Join(dir, "release-me.yaml"))
+				if err != nil {
+					t.Fatalf("config.Load() error = %v", err)
+				}
+				f := newPRFake(origin)
+				// A missing label is created before anything else is written.
+				f.RepoLabels = nil
+
+				err = doPR(t.Context(), dir, cfg, tc.component, f, discardLogger(), false, io.Discard)
+
+				want := `component "a" and "b" write the same changelog: ` +
+					"a/CHANGELOG.md and b/CHANGELOG.md both lead to " + tc.target
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("doPR() error = %v, want %q", err, want)
+				}
+				if len(f.CreateLabelCalls) != 0 || len(f.CommitBranchCalls) != 0 || len(f.CreatedPullRequests) != 0 {
+					t.Errorf("labels %+v, commits %+v, pull requests %+v, want nothing written",
+						f.CreateLabelCalls, f.CommitBranchCalls, f.CreatedPullRequests)
+				}
+				if bareRefExists(t, origin, "refs/heads/release-me/a") || bareRefExists(t, origin, "refs/heads/release-me/main") {
+					t.Error("release branch written")
+				}
+			})
+		})
+	}
+}
+
+func TestDoPRWritesLinkedChangelogsWithTheirOwnTargets(t *testing.T) {
+	eachSymlinkSetting(t, func(t *testing.T, symlinks string) {
+		dir, origin := newPRRepo(t)
+		runGit(t, dir, "config", "core.symlinks", symlinks)
+		writeConfig(t, dir, "versioning: locked\ncomponents:\n  a:\n    path: a\n  b:\n    path: b\n")
+		writeFiles(t, dir, "chore: scaffold", map[string]string{
+			"notes/a.md": "# Changelog\n", "notes/b.md": "# Changelog\n",
+			"a/main.go": "package a\n", "b/main.go": "package b\n",
+		})
+		commitLink(t, dir, "a/CHANGELOG.md", "../notes/a.md")
+		commitLink(t, dir, "b/CHANGELOG.md", "../notes/b.md")
+		tagRepo(t, dir)
+		writeFiles(t, dir, "feat: add the parser", map[string]string{"a/parser.go": "package a\n"})
+		writeFiles(t, dir, "feat: add the printer", map[string]string{"b/printer.go": "package b\n"})
+		cfg, err := config.Load(filepath.Join(dir, "release-me.yaml"))
+		if err != nil {
+			t.Fatalf("config.Load() error = %v", err)
+		}
+
+		if err := doPR(t.Context(), dir, cfg, "", newPRFake(origin), discardLogger(), false, io.Discard); err != nil {
+			t.Fatalf("doPR() error = %v", err)
+		}
+
+		for path, want := range map[string]string{"notes/a.md": "add the parser", "notes/b.md": "add the printer"} {
+			if got := showBareFile(t, origin, "release-me/main", path); !strings.Contains(got, want) {
+				t.Errorf("%s = %q, want it to contain %q", path, got, want)
+			}
+		}
+	})
+}
