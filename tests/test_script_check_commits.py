@@ -1,16 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of the commit range check, on a repository in a temporary directory."""
 
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_commits
+from isolated_git import ISOLATED
+
+
+def setUpModule() -> None:
+    unittest.enterModuleContext(mock.patch.dict(os.environ, ISOLATED))
+
 
 IDENTITY = [
     "-c",

@@ -36,6 +36,9 @@ func TestAPIReleaseCommitPreservesTrackedSymlinks(t *testing.T) {
 				t.Setenv("TMPDIR", link)
 			}
 			dir, remote := newPRRepo(t)
+			// Git for Windows turns symlinks on in its system config, which
+			// TestMain hides, so the repository turns them on itself.
+			runGit(t, dir, "config", "core.symlinks", "true")
 			content := "VERSION=0.0.1 # release-me: version\n"
 			if tc.wantErr {
 				if err := os.WriteFile(filepath.Join(dir, tc.target), []byte(content), 0o644); err != nil {
@@ -94,6 +97,7 @@ func TestAPIReleaseCommitPreservesTrackedSymlinks(t *testing.T) {
 // under files: they resolve to one path, which must reach the tree once.
 func TestAPIReleaseCommitWritesASymlinkAndItsTargetOnce(t *testing.T) {
 	dir, remote := newPRRepo(t)
+	runGit(t, dir, "config", "core.symlinks", "true")
 	if err := os.MkdirAll(filepath.Join(dir, "internal"), 0o755); err != nil {
 		t.Fatal(err)
 	}

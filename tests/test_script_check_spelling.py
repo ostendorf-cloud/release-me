@@ -4,6 +4,7 @@
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_spelling
+from isolated_git import ISOLATED
+
+
+def setUpModule() -> None:
+    unittest.enterModuleContext(mock.patch.dict(os.environ, ISOLATED))
+
 
 # The exempt paths differ per repository. The tests use their own list.
 TEST_EXEMPT = ("docs/de/", "apps/*/i18n/locales/de-*", "scripts/check_spelling.py")

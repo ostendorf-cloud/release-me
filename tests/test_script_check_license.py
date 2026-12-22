@@ -3,10 +3,12 @@
 
 import contextlib
 import io
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -14,7 +16,13 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import check_license_headers
 import check_license_spdx
+from isolated_git import ISOLATED
 from test_script_license_files import make_repository
+
+
+def setUpModule() -> None:
+    unittest.enterModuleContext(mock.patch.dict(os.environ, ISOLATED))
+
 
 APACHE = (
     "                                 Apache License\n   Version 2.0, January 2004\n"

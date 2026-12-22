@@ -21,6 +21,8 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from isolated_git import ISOLATED
+
 VERSION = "0.0.0-smoke"
 EXPECTED_NEXT = "0.1.1 (fix)"
 TOKEN_VARIABLES = ("GITHUB_TOKEN", "GITLAB_TOKEN", "GH_TOKEN", "CI_JOB_TOKEN")
@@ -37,18 +39,26 @@ def binary_name(platform: str) -> str:
 
 
 def clean_environment(environment: Mapping[str, str]) -> dict[str, str]:
-    """The environment without any token variable, so `check` never reaches the network."""
+    """The environment of the release-me binary.
+
+    It has no token variable, so `check` never reaches the network, and it hides the
+    git config of the machine.
+    """
     return {
         key: value
         for key, value in environment.items()
         if key.upper() not in TOKEN_VARIABLES
-    }
+    } | ISOLATED
 
 
 def git(directory: Path, *args: str) -> None:
     identity = ["-c", "user.name=Smoke", "-c", "user.email=smoke@example.com"]
     subprocess.run(
-        ["git", *identity, *args], cwd=directory, check=True, capture_output=True
+        ["git", *identity, *args],
+        cwd=directory,
+        env=os.environ | ISOLATED,
+        check=True,
+        capture_output=True,
     )
 
 
