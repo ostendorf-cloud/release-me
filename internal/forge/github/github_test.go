@@ -899,7 +899,7 @@ func TestMergeCommitReturnsTheMergeCommitSHA(t *testing.T) {
 	})
 	f := newTestForge(t, mux)
 
-	got, err := f.MergeCommit(context.Background(), "owner", "repo", 12)
+	got, err := f.MergeCommit(context.Background(), "owner", "repo", 12, "main")
 	if err != nil {
 		t.Fatalf("MergeCommit() error = %v", err)
 	}

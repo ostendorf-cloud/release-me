@@ -133,11 +133,53 @@ func TestReleaseRefusesAPullRequestMergedIntoAnotherBranch(t *testing.T) {
 	}
 }
 
+func TestReleaseRefusesAPullRequestWhoseCommitIsNotOnTheBaseBranch(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, label string
+		dryRun      bool
+	}{
+		{name: "pending", label: "release: pending"},
+		{name: "pending in a dry run", label: "release: pending", dryRun: true},
+		{name: "tagged with a draft left to resume", label: "release: tagged"},
+	}
+	for _, runner := range targetRunners {
+		for _, tc := range cases {
+			t.Run(runner.name+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := targetFake(forge.PullRequest{Number: 12, Title: runner.title, Labels: []string{tc.label}, Merged: true})
+				f.NotOnBranch = map[int]bool{12: true}
+				f.ReleaseDrafts = map[string]bool{}
+				if tc.label == "release: tagged" {
+					for _, tag := range runner.tags {
+						f.ReleaseDrafts[tag] = true
+					}
+				}
+
+				results, err := runner.run(f, true, tc.dryRun)
+				if err != nil {
+					t.Fatalf("run() error = %v", err)
+				}
+				const want = `skipped pull request #12: its merge commit is not on "main"`
+				if len(results) != 1 || !results[0].Refused || results[0].Message != want || results[0].Tag != "" {
+					t.Fatalf("results = %+v, want one refusal %q", results, want)
+				}
+				if len(f.CreatedTags) != 0 || len(f.CreatedReleases) != 0 || len(f.SetLabelsCalls) != 0 {
+					t.Fatalf("tags = %+v, releases = %+v, labels = %+v, want nothing written",
+						f.CreatedTags, f.CreatedReleases, f.SetLabelsCalls)
+				}
+			})
+		}
+	}
+}
+
 func TestReleaseStillReleasesThePullRequestNextToARefusedOne(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name, title, label string
+		notOnBranch        bool
 	}{
+		{name: "pending with a commit off the base branch", label: "release: pending", notOnBranch: true},
 		{name: "pending", label: "release: pending"},
 		{name: "pending with an unreadable title", title: "land the release", label: "release: pending"},
 		{name: "pending naming an unknown component", title: "chore: release cli v0.2.0", label: "release: pending"},
@@ -150,11 +192,15 @@ func TestReleaseStillReleasesThePullRequestNextToARefusedOne(t *testing.T) {
 				wrong := forge.PullRequest{
 					Number: 12, Title: tc.title, Labels: []string{tc.label}, Merged: true, TargetBranch: "develop",
 				}
+				if tc.notOnBranch {
+					wrong.TargetBranch = "main"
+				}
 				if wrong.Title == "" {
 					wrong.Title = runner.title
 				}
 				right := forge.PullRequest{Number: 13, Title: runner.title, Labels: []string{"release: pending"}, Merged: true}
 				f := targetFake(wrong, right)
+				f.NotOnBranch = map[int]bool{12: tc.notOnBranch}
 
 				if _, err := runner.run(f, true, false); err != nil {
 					t.Fatalf("run() error = %v", err)

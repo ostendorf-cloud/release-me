@@ -112,7 +112,10 @@ func TestDoPRIsHeldBackOnlyByAReleaseMergedIntoTheBaseBranch(t *testing.T) {
 	cases := []struct {
 		name, label, target string
 		wantCreated         int
+		notOnBranch         bool
 	}{
+		{name: "pending with a commit off the base branch", label: "release: pending", target: "main", notOnBranch: true, wantCreated: 1},
+		{name: "tagged with a commit off the base branch", label: "release: tagged", target: "main", notOnBranch: true, wantCreated: 1},
 		{name: "pending on another branch", label: "release: pending", target: "develop", wantCreated: 1},
 		{name: "tagged on another branch", label: "release: tagged", target: "develop", wantCreated: 1},
 		{name: "pending on the base branch", label: "release: pending", target: "main"},
@@ -125,6 +128,7 @@ func TestDoPRIsHeldBackOnlyByAReleaseMergedIntoTheBaseBranch(t *testing.T) {
 			f := retargetedFake(mainBranch, "chore(main): release v0.1.0", tc.label, tc.target)
 			f.GitDir = origin
 			f.NextNumber = 12
+			f.NotOnBranch = map[int]bool{12: tc.notOnBranch}
 			f.ReleaseDrafts = map[string]bool{"v0.1.0": true}
 			cfg := config.Default()
 			cfg.ForceTagCreation = false

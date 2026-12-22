@@ -492,8 +492,9 @@ func (f *Forge) Release(ctx context.Context, owner, repo, tag string) (forge.Rel
 	return forge.Release{}, forge.ErrReleaseNotFound
 }
 
-// MergeCommit implements forge.Forge.
-func (f *Forge) MergeCommit(ctx context.Context, owner, repo string, number int) (string, error) {
+// MergeCommit implements forge.Forge. It does not check base: GitHub keeps
+// the base branch of a merged pull request as it was.
+func (f *Forge) MergeCommit(ctx context.Context, owner, repo string, number int, _ string) (string, error) {
 	pr, _, err := f.client.PullRequests.Get(ctx, owner, repo, number)
 	if err != nil {
 		return "", fmt.Errorf("github: get pull request #%d: %w", number, err)

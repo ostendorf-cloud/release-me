@@ -4,10 +4,12 @@
 package gitlab_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 	forgegitlab "github.com/ostendorf-cloud/release-me/internal/forge/gitlab"
+	"github.com/ostendorf-cloud/release-me/internal/release"
 )
 
 // newTestForge points a Forge at a local httptest server instead of the
@@ -708,16 +711,22 @@ func TestMergeCommit(t *testing.T) {
 		base       string
 		want       string
 		wantErr    string
+		wantErrIs  error
+		commit     string
 	}{
 		{
-			name: "returns the merge commit SHA",
-			body: `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef", "squash_commit_sha": "c0ffee", "sha": "f00dfeed", "target_branch": "release/1.x"}`,
-			want: "deadbeef",
+			name:       "returns the merge commit SHA",
+			body:       `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef", "squash_commit_sha": "c0ffee", "sha": "f00dfeed", "target_branch": "release/1.x"}`,
+			baseStatus: http.StatusOK,
+			base:       `{"id": "deadbeef"}`,
+			want:       "deadbeef",
 		},
 		{
-			name: "falls back to the squash commit SHA when GitLab made no merge commit",
-			body: `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": "c0ffee", "sha": "f00dfeed", "target_branch": "release/1.x"}`,
-			want: "c0ffee",
+			name:       "falls back to the squash commit SHA when GitLab made no merge commit",
+			body:       `{"iid": 12, "state": "merged", "merge_commit_sha": null, "squash_commit_sha": "c0ffee", "sha": "f00dfeed", "target_branch": "release/1.x"}`,
+			baseStatus: http.StatusOK,
+			base:       `{"id": "c0ffee"}`,
+			want:       "c0ffee",
 		},
 		{
 			name:       "returns the head commit after a fast-forward when the target branch contains it",
@@ -727,11 +736,38 @@ func TestMergeCommit(t *testing.T) {
 			want:       "f00dfeed",
 		},
 		{
-			name:       "fails when the target branch does not contain the head commit",
+			name:       "refuses a head commit the base branch does not contain",
 			body:       fastForward,
 			baseStatus: http.StatusOK,
 			base:       `{"id": "0ddba11"}`,
-			wantErr:    "merge request !12: commit f00dfeed is not on branch release/1.x",
+			wantErr:    "merge request !12: commit f00dfeed, branch release/1.x",
+			wantErrIs:  forge.ErrNotOnBranch,
+		},
+		{
+			name:       "refuses a merge commit the base branch does not contain",
+			body:       `{"iid": 12, "state": "merged", "merge_commit_sha": "deadbeef", "target_branch": "release/1.x"}`,
+			baseStatus: http.StatusOK,
+			base:       `{"id": "0ddba11"}`,
+			wantErr:    "merge request !12: commit deadbeef",
+			commit:     "deadbeef",
+			wantErrIs:  forge.ErrNotOnBranch,
+		},
+		{
+			name:       "refuses a squash commit the base branch does not contain",
+			body:       `{"iid": 12, "state": "merged", "squash_commit_sha": "c0ffee", "target_branch": "release/1.x"}`,
+			baseStatus: http.StatusOK,
+			base:       `{"id": "0ddba11"}`,
+			wantErr:    "merge request !12: commit c0ffee",
+			commit:     "c0ffee",
+			wantErrIs:  forge.ErrNotOnBranch,
+		},
+		{
+			name:       "refuses a commit that shares no history with the base branch",
+			body:       fastForward,
+			baseStatus: http.StatusNotFound,
+			base:       `{"message": "404 Merge Base Not Found"}`,
+			wantErr:    "merge request !12",
+			wantErrIs:  forge.ErrNotOnBranch,
 		},
 		{
 			name:       "fails when the target branch cannot be checked",
@@ -762,18 +798,22 @@ func TestMergeCommit(t *testing.T) {
 				if tc.baseStatus == 0 {
 					t.Error("merge_base was called")
 				}
-				if refs := r.URL.Query()["refs[]"]; !slices.Equal(refs, []string{"f00dfeed", "release/1.x"}) {
-					t.Errorf("refs[] = %q, want the head commit and the target branch", refs)
+				commit := cmp.Or(tc.want, tc.commit, "f00dfeed")
+				if refs := r.URL.Query()["refs[]"]; !slices.Equal(refs, []string{commit, "refs/heads/release/1.x"}) {
+					t.Errorf("refs[] = %q, want the commit %s and the base branch in full", refs, commit)
 				}
 				w.WriteHeader(tc.baseStatus)
 				fmt.Fprint(w, tc.base)
 			})
 			f, _ := newTestForge(t, mux)
 
-			got, err := f.MergeCommit(context.Background(), "owner", "repo", 12)
+			got, err := f.MergeCommit(context.Background(), "owner", "repo", 12, "release/1.x")
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("MergeCommit() = %q, %v, want an error naming %q", got, err, tc.wantErr)
+				}
+				if errors.Is(err, forge.ErrNotOnBranch) != (tc.wantErrIs != nil) {
+					t.Fatalf("MergeCommit() error = %v, want forge.ErrNotOnBranch: %t", err, tc.wantErrIs != nil)
 				}
 				if got != "" {
 					t.Fatalf("MergeCommit() = %q, want no SHA with the error", got)
@@ -977,5 +1017,72 @@ func TestNewSendsNoTokenHeaderWhenEmpty(t *testing.T) {
 	f := forgegitlab.New(srv.URL, "")
 	if _, err := f.DefaultBranch(context.Background(), "owner", "repo"); err != nil {
 		t.Fatalf("DefaultBranch() error = %v", err)
+	}
+}
+
+// A merge request can report the base branch as its target while its commit
+// never landed there, so release asks GitLab about the commit itself.
+func TestReleaseTagsOnlyAMergeCommitTheBaseBranchContains(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"merge_commit_sha", "squash_commit_sha"} {
+		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+			merged := func(iid int, version, sha string) string {
+				return fmt.Sprintf(`{"iid": %d, "title": "chore(main): release v%s", "state": "merged", `+
+					`"labels": ["release: pending"], "target_branch": "main", %q: %q}`, iid, version, field, sha)
+			}
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("state") != "merged" {
+					fmt.Fprint(w, `[]`)
+					return
+				}
+				fmt.Fprintf(w, "[%s, %s]", merged(5, "9.0.0", "0ddba11"), merged(6, "0.2.0", "c0ffee"))
+			})
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests/5", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, merged(5, "9.0.0", "0ddba11"))
+			})
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/merge_requests/6", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, merged(6, "0.2.0", "c0ffee"))
+			})
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/repository/merge_base", func(w http.ResponseWriter, r *http.Request) {
+				refs := r.URL.Query()["refs[]"]
+				if len(refs) != 2 || refs[1] != "refs/heads/main" {
+					t.Errorf("refs[] = %q, want a commit and refs/heads/main", refs)
+				}
+				// Only c0ffee is on main: the other commit forked off before it.
+				base := "facade0"
+				if len(refs) > 0 && refs[0] == "c0ffee" {
+					base = "c0ffee"
+				}
+				fmt.Fprintf(w, `{"id": %q}`, base)
+			})
+			var mu sync.Mutex
+			var tags []string
+			mux.HandleFunc("/api/v4/projects/owner%2Frepo/repository/tags", func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode tag body: %v", err)
+				}
+				mu.Lock()
+				tags = append(tags, body["tag_name"]+" "+body["ref"])
+				mu.Unlock()
+				fmt.Fprint(w, `{}`)
+			})
+			f, _ := newTestForge(t, mux)
+			comp := release.Component{Name: "main", Branch: "release-me/main", TagPrefix: "v", SkipGitHubRelease: true}
+			labels := release.Labels{Pending: []string{"release: pending"}, Tagged: []string{"release: tagged"}}
+
+			results, err := release.Run(context.Background(), f, "owner", "repo", "main", comp, labels, false, false, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatalf("release.Run() error = %v", err)
+			}
+			if len(results) != 2 || !results[0].Refused || results[1].Refused {
+				t.Fatalf("release.Run() = %+v, want !5 refused and !6 released", results)
+			}
+			if want := []string{"v0.2.0 c0ffee"}; !slices.Equal(tags, want) {
+				t.Fatalf("tags = %q, want %q", tags, want)
+			}
+		})
 	}
 }

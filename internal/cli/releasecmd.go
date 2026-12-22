@@ -54,8 +54,8 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 // doRelease tags, releases and swaps the label of every merged release pull
 // request carrying the pending label, for every component component
 // resolves to. Only a pull request merged into the base branch, see
-// resolveBaseBranch, is released. With "delete-release-branch" on, it then deletes every
-// release branch a pull request was released from, even when a later
+// resolveBaseBranch, is released. With "delete-release-branch" on, it then
+// deletes every release branch a pull request was released from, even when a later
 // component failed: released only holds a branch once every tag and
 // release of its pull requests succeeded.
 func doRelease(ctx context.Context, dir string, cfg config.Config, component string, f forge.Forge, logger *slog.Logger, dryRun bool, stdout io.Writer) error {

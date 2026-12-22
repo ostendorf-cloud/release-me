@@ -152,6 +152,11 @@ type Fake struct {
 	// returns for it.
 	MergeCommits map[int]string
 
+	// NotOnBranch is the set of pull request numbers whose merge commit
+	// MergeCommit reports as missing from the base branch, with
+	// forge.ErrNotOnBranch.
+	NotOnBranch map[int]bool
+
 	// ExistingTags is the set of tag names CreateTag treats as already
 	// present, returning forge.ErrTagExists instead of recording a call,
 	// and that TagExists reports as present.
@@ -478,7 +483,10 @@ func (f *Fake) release(owner, repo, tag string, draft bool) forge.Release {
 }
 
 // MergeCommit implements forge.Forge.
-func (f *Fake) MergeCommit(_ context.Context, _, _ string, number int) (string, error) {
+func (f *Fake) MergeCommit(_ context.Context, _, _ string, number int, _ string) (string, error) {
+	if f.NotOnBranch[number] {
+		return "", forge.ErrNotOnBranch
+	}
 	return f.MergeCommits[number], nil
 }
 

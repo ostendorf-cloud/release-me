@@ -186,7 +186,7 @@ func RunLocked(
 				plan = append(plan, planned{comp: comp, versionStr: versionStr, ver: ver})
 			}
 
-			res, err := releaseShared(ctx, f, owner, repoName, "locked family", pr, plan, labels, draftUntilAssetsAttach, dryRun)
+			res, err := releaseShared(ctx, f, owner, repoName, base, "locked family", pr, plan, labels, draftUntilAssetsAttach, dryRun)
 			if err != nil {
 				return nil, err
 			}
@@ -291,7 +291,7 @@ func RunShared(
 		}
 
 		logger.Debug("shared release pull request merged", "number", pr.Number, "title", pr.Title)
-		res, err := releaseShared(ctx, f, owner, repoName, "shared release pull request", pr, plan, labels, draftUntilAssetsAttach, dryRun)
+		res, err := releaseShared(ctx, f, owner, repoName, base, "shared release pull request", pr, plan, labels, draftUntilAssetsAttach, dryRun)
 		if err != nil {
 			return nil, err
 		}
@@ -340,7 +340,10 @@ func resumeShared(
 			return []Result{refused(pr, base)}, nil
 		}
 		if sha == "" {
-			if sha, err = f.MergeCommit(ctx, owner, repoName, pr.Number); err != nil {
+			if sha, err = f.MergeCommit(ctx, owner, repoName, pr.Number, base); err != nil {
+				if errors.Is(err, forge.ErrNotOnBranch) {
+					return []Result{refusedCommit(pr, base)}, nil
+				}
 				return nil, fmt.Errorf("release: %s: pull request #%d: merge commit: %w", who, pr.Number, err)
 			}
 		}
@@ -360,9 +363,17 @@ func resumeShared(
 // draftUntilAssetsAttach decides whether CreateRelease drafts the release
 // or publishes it immediately; see RunLocked.
 func releaseShared(
-	ctx context.Context, f forge.Forge, owner, repoName, who string, pr forge.PullRequest, plan []planned,
+	ctx context.Context, f forge.Forge, owner, repoName, base, who string, pr forge.PullRequest, plan []planned,
 	labels Labels, draftUntilAssetsAttach, dryRun bool,
 ) ([]Result, error) {
+	// Read in a dry run too, so it reports the refusal a real run would.
+	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number, base)
+	if errors.Is(err, forge.ErrNotOnBranch) {
+		return []Result{refusedCommit(pr, base)}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("release: %s: pull request #%d: merge commit: %w", who, pr.Number, err)
+	}
 	if dryRun {
 		results := make([]Result, 0, len(plan))
 		for _, p := range plan {
@@ -380,11 +391,6 @@ func releaseShared(
 			results = append(results, result)
 		}
 		return results, nil
-	}
-
-	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number)
-	if err != nil {
-		return nil, fmt.Errorf("release: %s: pull request #%d: merge commit: %w", who, pr.Number, err)
 	}
 
 	results := make([]Result, 0, len(plan))
@@ -560,7 +566,7 @@ type Result struct {
 	// Draft is true while the release is still an unpublished draft.
 	Draft bool
 	// Refused is true for a pull request left alone because it was not
-	// merged into the base branch. Only PullRequestNumber and Message are
+	// merged into the base branch, or its commit is not on it. Only PullRequestNumber and Message are
 	// set then: nothing was tagged or released.
 	Refused bool
 }
@@ -570,6 +576,15 @@ type Result struct {
 // nothing. It does not say whether pr is merged.
 func MergedInto(pr forge.PullRequest, base string) bool {
 	return base != "" && pr.TargetBranch == base
+}
+
+// refusedCommit is the Result of a merged pull request that targets base,
+// but whose commit base does not contain.
+func refusedCommit(pr forge.PullRequest, base string) Result {
+	return Result{
+		PullRequestNumber: pr.Number, Refused: true,
+		Message: fmt.Sprintf("skipped pull request #%d: its merge commit is not on %q", pr.Number, base),
+	}
 }
 
 // refused is the Result of a merged pull request that does not target base.
@@ -688,7 +703,7 @@ func Run(
 			if !ok {
 				return nil, fmt.Errorf("release: component %s: pull request #%d: version %q does not parse", comp.Name, pr.Number, versionStr)
 			}
-			result, err := releaseOne(ctx, f, owner, repoName, comp, pr, ver, labels, draftUntilAssetsAttach, dryRun)
+			result, err := releaseOne(ctx, f, owner, repoName, base, comp, pr, ver, labels, draftUntilAssetsAttach, dryRun)
 			if err != nil {
 				return nil, err
 			}
@@ -756,7 +771,10 @@ func resumeOne(
 	if !MergedInto(pr, base) {
 		return refused(pr, base), true, nil
 	}
-	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number)
+	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number, base)
+	if errors.Is(err, forge.ErrNotOnBranch) {
+		return refusedCommit(pr, base), true, nil
+	}
 	if err != nil {
 		return Result{}, false, fmt.Errorf("release: component %s: pull request #%d: merge commit: %w", componentName, pr.Number, err)
 	}
@@ -772,7 +790,7 @@ func resumeOne(
 // draftUntilAssetsAttach decides whether CreateRelease drafts the release
 // or publishes it immediately; see Run.
 func releaseOne(
-	ctx context.Context, f forge.Forge, owner, repoName string, comp Component,
+	ctx context.Context, f forge.Forge, owner, repoName, base string, comp Component,
 	pr forge.PullRequest, ver version.Semver, labels Labels, draftUntilAssetsAttach, dryRun bool,
 ) (Result, error) {
 	componentName, tagPrefix, majorTagEnabled := comp.Name, comp.TagPrefix, comp.MajorTag
@@ -781,6 +799,14 @@ func releaseOne(
 	versionStr := ver.String()
 	tag := tagPrefix + versionStr
 	releaseName := comp.releaseName(versionStr)
+	// Read in a dry run too, so it reports the refusal a real run would.
+	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number, base)
+	if errors.Is(err, forge.ErrNotOnBranch) {
+		return refusedCommit(pr, base), nil
+	}
+	if err != nil {
+		return Result{}, fmt.Errorf("release: component %s: pull request #%d: merge commit: %w", componentName, pr.Number, err)
+	}
 	if dryRun {
 		result := Result{
 			PullRequestNumber: pr.Number, Name: componentName, Version: versionStr, Tag: tag,
@@ -792,11 +818,6 @@ func releaseOne(
 		}
 		result.MajorTag, result.MajorTagMessage = mtag, mmsg
 		return result, nil
-	}
-
-	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number)
-	if err != nil {
-		return Result{}, fmt.Errorf("release: component %s: pull request #%d: merge commit: %w", componentName, pr.Number, err)
 	}
 
 	target, alreadyTagged, err := createTag(ctx, f, owner, repoName, comp, tag, sha)

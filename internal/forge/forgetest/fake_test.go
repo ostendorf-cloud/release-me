@@ -508,7 +508,7 @@ func TestFakeMergeCommitReturnsTheConfiguredSHA(t *testing.T) {
 	t.Parallel()
 	f := &forgetest.Fake{MergeCommits: map[int]string{11: "deadbeef"}}
 
-	got, err := f.MergeCommit(context.Background(), "owner", "repo", 11)
+	got, err := f.MergeCommit(context.Background(), "owner", "repo", 11, "main")
 	if err != nil {
 		t.Fatalf("MergeCommit() error = %v", err)
 	}

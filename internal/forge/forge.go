@@ -25,6 +25,10 @@ var ErrTagExists = errors.New("tag already exists")
 // release for a tag that already has one.
 var ErrReleaseExists = errors.New("release already exists")
 
+// ErrNotOnBranch is returned by MergeCommit when the base branch does not
+// contain the commit a pull request was merged as.
+var ErrNotOnBranch = errors.New("commit is not on the base branch")
+
 // ErrReleaseNotFound is returned when Release is asked about a tag that
 // has no release at all.
 var ErrReleaseNotFound = errors.New("release not found")
@@ -209,8 +213,10 @@ type Forge interface {
 	Release(ctx context.Context, owner, repo, tag string) (Release, error)
 
 	// MergeCommit returns the SHA of the commit a merged pull request was
-	// merged as.
-	MergeCommit(ctx context.Context, owner, repo string, number int) (string, error)
+	// merged as. base is the branch it must have landed on: an
+	// implementation whose forge lets a merged pull request change its
+	// target checks the commit itself and returns ErrNotOnBranch.
+	MergeCommit(ctx context.Context, owner, repo string, number int, base string) (string, error)
 
 	// CreateComment posts body as a new comment on pull request number: a
 	// release pull request's own comment thread, not a threaded reply to

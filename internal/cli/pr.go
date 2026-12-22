@@ -620,8 +620,8 @@ func lockedPreReleaseEntries(
 // every component with ForceTagCreation on before it makes a single forge
 // call.
 //
-// Only a pull request merged into base counts: release tags no other one,
-// see tagrelease.MergedInto.
+// Only a pull request merged into base, with its commit on base, counts:
+// release tags no other one.
 //
 // The pending labels signal a release already decided, not yet tagged.
 // doRelease recognizes the exact same pull request by the exact same
@@ -643,7 +643,7 @@ func mergedReleaseDeferral(ctx context.Context, f forge.Forge, owner, repoName, 
 	if err != nil {
 		return "", fmt.Errorf("list closed pull requests on %s: %w", branch, err)
 	}
-	var newestTagged *forge.PullRequest
+	var tagged []forge.PullRequest
 	for _, pr := range closed {
 		if !pr.Merged {
 			continue
@@ -656,26 +656,60 @@ func mergedReleaseDeferral(ctx context.Context, f forge.Forge, owner, repoName, 
 			continue
 		}
 		if tagrelease.HasAll(pr.Labels, cfg.Labels.Pending) {
+			onBase, err := commitOnBase(ctx, f, owner, repoName, base, pr.Number, logger)
+			if err != nil {
+				return "", err
+			}
+			if !onBase {
+				continue
+			}
 			logger.Debug("merged pull request still pending, deferring to release",
 				"head", branch, "number", pr.Number)
 			return "nothing to release", nil
 		}
-		if tagrelease.HasAll(pr.Labels, cfg.Labels.Tagged) && (newestTagged == nil || pr.Number > newestTagged.Number) {
-			newestTagged = &pr
+		if tagrelease.HasAll(pr.Labels, cfg.Labels.Tagged) {
+			tagged = append(tagged, pr)
 		}
 	}
-	if newestTagged != nil {
-		deferral, err := unpublishedDeferredRelease(ctx, f, owner, repoName, cfg, *newestTagged)
+	// Only a component that defers its tag can leave one missing.
+	if !slices.ContainsFunc(cfg.Resolve(), func(c config.ResolvedComponent) bool { return !c.ForceTagCreation }) {
+		return "", nil
+	}
+	// The newest tagged pull request release would accept, and only that one.
+	slices.SortFunc(tagged, func(a, b forge.PullRequest) int { return b.Number - a.Number })
+	for _, pr := range tagged {
+		onBase, err := commitOnBase(ctx, f, owner, repoName, base, pr.Number, logger)
+		if err != nil {
+			return "", err
+		}
+		if !onBase {
+			continue
+		}
+		deferral, err := unpublishedDeferredRelease(ctx, f, owner, repoName, cfg, pr)
 		if err != nil {
 			return "", err
 		}
 		if deferral != "" {
 			logger.Debug("merged release has an unpublished deferred tag, deferring to release",
-				"head", branch, "number", newestTagged.Number, "deferral", deferral)
-			return deferral, nil
+				"head", branch, "number", pr.Number, "deferral", deferral)
 		}
+		return deferral, nil
 	}
 	return "", nil
+}
+
+// commitOnBase reports whether release would find the commit of the merged
+// pull request number on base, see forge.Forge.MergeCommit.
+func commitOnBase(ctx context.Context, f forge.Forge, owner, repoName, base string, number int, logger *slog.Logger) (bool, error) {
+	_, err := f.MergeCommit(ctx, owner, repoName, number, base)
+	if errors.Is(err, forge.ErrNotOnBranch) {
+		logger.Debug("merged pull request commit is not on the base branch, ignoring it", "number", number, "base", base)
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("pull request #%d: merge commit: %w", number, err)
+	}
+	return true, nil
 }
 
 // unpublishedDeferredRelease checks the version the merged PR actually
