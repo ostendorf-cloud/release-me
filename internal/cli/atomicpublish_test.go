@@ -126,6 +126,11 @@ func TestPreparedCommitPublicationTellsALeaseLossFromARefusedPush(t *testing.T) 
 			hook:   "echo 'commits must have verified signatures' >&2\nexit 1",
 			reason: "commits must have verified signatures",
 		},
+		{
+			name:   "a lock another process holds on the branch",
+			hook:   "touch refs/heads/" + mainBranch + ".lock",
+			reason: "[remote rejected]",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, origin := newPRRepo(t)
@@ -159,6 +164,86 @@ func TestPreparedCommitPublicationTellsALeaseLossFromARefusedPush(t *testing.T) 
 			}
 			if !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("error = %v, want it to carry %q", err, tc.reason)
+			}
+		})
+	}
+}
+
+func TestLeaseLostReadsEveryWordingOfALostLease(t *testing.T) {
+	const (
+		branch   = "release-me/main"
+		expected = "4f1c2a9d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a"
+		actual   = "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b"
+	)
+	status := func(summary string) string {
+		return "To /srv/git/release-me.git\n!\t" + actual + ":refs/heads/" + branch + "\t" + summary + "\nDone\n"
+	}
+	lockError := func(ref, reason string) string {
+		return "remote: error: cannot lock ref 'refs/heads/" + ref + "': " + reason + "        \n" +
+			"error: failed to push some refs to '/srv/git/release-me.git'\n"
+	}
+	failedUpdate := status("[remote rejected] (failed to update ref)")
+	moved := lockError(branch, "is at "+actual+" but expected "+expected)
+
+	for _, tc := range []struct {
+		name      string
+		porcelain string
+		stderr    string
+		expected  string
+		want      bool
+	}{
+		{
+			name:      "stale info",
+			porcelain: status("[rejected] (stale info)"),
+			expected:  expected,
+			want:      true,
+		},
+		{
+			name:      "incorrect old value provided",
+			porcelain: status("[remote rejected] (incorrect old value provided)"),
+			expected:  expected,
+			want:      true,
+		},
+		{
+			name:      "a failed ref lock on a moved branch",
+			porcelain: failedUpdate,
+			stderr:    moved,
+			expected:  expected,
+			want:      true,
+		},
+		{
+			name:      "a failed ref lock without a lease",
+			porcelain: failedUpdate,
+			stderr:    moved,
+		},
+		{
+			name:      "a lock file that exists",
+			porcelain: failedUpdate,
+			stderr:    lockError(branch, "Unable to create '/srv/git/release-me.git/refs/heads/"+branch+".lock': File exists."),
+			expected:  expected,
+		},
+		{
+			name:      "a failed ref lock on another branch",
+			porcelain: failedUpdate,
+			stderr:    lockError(branch+"-next", "is at "+actual+" but expected "+expected),
+			expected:  expected,
+		},
+		{
+			name:      "a failed ref lock expecting another commit",
+			porcelain: failedUpdate,
+			stderr:    lockError(branch, "is at "+expected+" but expected "+actual),
+			expected:  expected,
+		},
+		{
+			name:      "a hook declining with the lock text on stderr",
+			porcelain: status("[remote rejected] (pre-receive hook declined)"),
+			stderr:    moved,
+			expected:  expected,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := leaseLost(tc.porcelain, tc.stderr, branch, tc.expected); got != tc.want {
+				t.Fatalf("leaseLost = %t, want %t", got, tc.want)
 			}
 		})
 	}
