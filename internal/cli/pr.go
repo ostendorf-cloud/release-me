@@ -1365,7 +1365,7 @@ func publishReleaseCommit(ctx context.Context, dir, branch, sha, expected string
 	args = append(args, "origin", sha+":refs/heads/"+branch)
 	stdout, stderr, err := runRemoteGit(ctx, dir, pushURL, args...)
 	if err != nil {
-		if leaseLost(stdout, expected != "") {
+		if leaseLost(stdout, stderr, branch, expected) {
 			return fmt.Errorf("publish branch %s: %w", branch, forge.ErrBranchMoved)
 		}
 		reason := strings.TrimSpace(rejectedStatus(stdout) + "\n" + stderr)
@@ -1374,20 +1374,41 @@ func publishReleaseCommit(ctx context.Context, dir, branch, sha, expected string
 	return nil
 }
 
-// leaseLost reports whether the porcelain status lines of a failed push
-// say the lease was lost, which git words in two ways. Its own check
-// against the ref advertisement prints "[rejected] (stale info)", for a
-// branch that already moved when the push started; receive-pack's
-// compare-and-swap prints "[remote rejected] (incorrect old value
-// provided)", for one that moves while the push runs, which is the
-// concurrent case the lease exists for. A push without a lease, leased
-// false, never loses one: its "[rejected] (non-fast-forward)" is a plain
-// error carrying git's reason. So is every other "[remote rejected]", a
-// ruleset declining an unsigned commit through the pre-receive hook above
-// all.
-func leaseLost(porcelain string, leased bool) bool {
-	return leased && (strings.Contains(porcelain, "[rejected] (stale info)") ||
-		strings.Contains(porcelain, "(incorrect old value provided)"))
+// leaseLost reports whether the output of a failed push of branch, leased
+// against the commit expected, says the lease was lost, which git words in
+// three ways. Its own check against the ref advertisement prints
+// "[rejected] (stale info)" in the porcelain status on stdout, for a branch
+// that already moved when the push started. A branch that moves while the
+// push runs, the concurrent case the lease exists for, is refused by the
+// compare-and-swap of receive-pack, as "[remote rejected] (incorrect old
+// value provided)" in the porcelain status. A receiving git, the server's
+// and not the client's, older than 2.51.0 words it as "[remote rejected]
+// (failed to update ref)" there, with "cannot lock ref ... is at <sha> but
+// expected <sha>" on stderr. It prints that status, and "cannot lock ref",
+// for a lock file another process holds too, so only "is at ... but
+// expected" with the branch and the commit of this push proves the loss. A
+// push without a lease, expected empty, never loses one: its "[rejected]
+// (non-fast-forward)" is a plain error carrying git's reason. So is every
+// other "[remote rejected]", a ruleset declining an unsigned commit through
+// the pre-receive hook above all.
+func leaseLost(porcelain, stderr, branch, expected string) bool {
+	if expected == "" {
+		return false
+	}
+	if strings.Contains(porcelain, "[rejected] (stale info)") ||
+		strings.Contains(porcelain, "(incorrect old value provided)") {
+		return true
+	}
+	if !strings.Contains(porcelain, "[remote rejected] (failed to update ref)") {
+		return false
+	}
+	_, rest, found := strings.Cut(stderr, "cannot lock ref 'refs/heads/"+branch+"': is at ")
+	if !found {
+		return false
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	_, want, found := strings.Cut(line, " but expected ")
+	return found && strings.HasPrefix(want, expected)
 }
 
 // rejectedStatus returns the summary of every rejected ref in the
