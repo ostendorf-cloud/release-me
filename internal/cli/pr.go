@@ -92,6 +92,10 @@ func doPR(ctx context.Context, dir string, cfg config.Config, component string, 
 	}
 	multi := len(components) > 1
 
+	if err := rejectSharedChangelogs(ctx, dir, cfg); err != nil {
+		return err
+	}
+
 	// The pending and tagged labels must exist before anything is written,
 	// the same check doCheck runs: with "labels.create-missing" at its
 	// default true, a label absent from the repository is created here
@@ -142,6 +146,35 @@ func doPR(ctx context.Context, dir string, cfg config.Config, component string, 
 		}
 		return nil
 	}
+}
+
+// rejectSharedChangelogs refuses two components whose changelog paths lead
+// to one file through symlinks: the section of one would replace the other.
+// config cannot check this, as it takes the git tree to resolve a link. All
+// components count, not only those of this run, so the error does not come
+// and go between runs.
+func rejectSharedChangelogs(ctx context.Context, dir string, cfg config.Config) error {
+	written := map[string]config.ResolvedComponent{}
+	for _, comp := range cfg.Resolve() {
+		if comp.SkipChangelog {
+			continue
+		}
+		target, err := releaseFileTarget(ctx, dir, comp.ChangelogPath)
+		var refusal *pathRefusal
+		if errors.As(err, &refusal) {
+			// Reported when that changelog is written.
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
+		}
+		if first, ok := written[target]; ok {
+			return fmt.Errorf("release-me: component %q and %q write the same changelog: %s and %s both lead to %s",
+				first.Name, comp.Name, first.ChangelogPath, comp.ChangelogPath, target)
+		}
+		written[target] = comp
+	}
+	return nil
 }
 
 // doPRLinked creates or updates the release pull request for every
