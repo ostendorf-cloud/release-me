@@ -411,8 +411,9 @@ def move_latest(
     reference = registry_path(owner, image)
     newest = newest_stable_tag(run, repository)
     if tag != newest:
+        found = f"the newest stable release is {newest}" if newest else "there is none"
         print(
-            f"{reference}:latest stays: {tag} is not the newest stable release, {newest} is"
+            f"{reference}:latest stays: {tag} is not the newest stable release, {found}"
         )
         return
     if published_digest(run, owner, image, "latest") == digest:
@@ -566,7 +567,10 @@ def subprocess_runner(
     env: Mapping[str, str] | None = None,
     stdin: str | None = None,
 ) -> str:
-    """Runs a command, lets its output through and returns it. A failure keeps the output."""
+    """Runs a command, lets its output through and returns it. A failure keeps the output.
+
+    The log gets a final newline where the output has none, so that the next line, for example a
+    `::warning::` annotation, starts on its own. The returned text is unchanged."""
     merged = {**os.environ, **(env or {})}
     result = subprocess.run(
         list(command),
@@ -577,7 +581,8 @@ def subprocess_runner(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    print(result.stdout, end="")
+    end = "" if not result.stdout or result.stdout.endswith("\n") else "\n"
+    print(result.stdout, end=end)
     if result.returncode != 0:
         raise subprocess.CalledProcessError(
             result.returncode, list(command), output=result.stdout

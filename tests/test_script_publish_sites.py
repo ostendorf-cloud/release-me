@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Tests of the publish steps of the sites, with every command replaced."""
+"""Tests of the publish steps of the images and the chart, with every command replaced."""
 
 import contextlib
 import io
@@ -751,6 +751,23 @@ class ProgramImage(unittest.TestCase):
                     self.manifest(run)
                 self.assertEqual(run.started("cosign"), [])
                 self.assertNotIn("create latest", run.steps())
+
+
+class SubprocessRunner(unittest.TestCase):
+    def test_the_next_line_of_the_log_starts_on_its_own(self) -> None:
+        for written in ("{}", "{}\n", ""):
+            with self.subTest(written=written):
+                command = [
+                    sys.executable,
+                    "-c",
+                    f"import sys; sys.stdout.write({written!r})",
+                ]
+                log = io.StringIO()
+                with contextlib.redirect_stdout(log):
+                    returned = release.subprocess_runner(command)
+                    print("::warning::next")
+                self.assertEqual(returned, written)
+                self.assertEqual(log.getvalue().splitlines()[-1], "::warning::next")
 
 
 CHART = 'version: 1.2.3\nappVersion: "1.2.3"\n'
