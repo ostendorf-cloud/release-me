@@ -1,0 +1,38 @@
+{
+  "always": [
+    ".gitattributes",
+    ".github/affected-checks*.json",
+    ".github/workflows/checks.yaml",
+    "scripts/affected_checks.py"
+  ],
+  "action-run-release-macos": [
+    "action/**",
+    "scripts/pick_action_version.py",
+    "release-me.yaml",
+    "VERSION",
+    "ci/gitlab-ci.yaml",
+    "charts/release-me/Chart.yaml",
+    ".claude-plugin/plugin.json"
+  ],
+  "go-test-macos": [
+    "Taskfile.yaml",
+    "mise.toml",
+    "go.mod",
+    "go.sum",
+    "cmd/**",
+    "internal/**",
+    "VERSION",
+    "ci/gitlab-ci.yaml",
+    "release-me.yaml"
+  ],
+  "smoke-macos": [
+    "Taskfile.yaml",
+    "mise.toml",
+    "go.mod",
+    "go.sum",
+    "cmd/release-me/**",
+    "internal/**",
+    "scripts/check_smoke.py",
+    "scripts/isolated_git.py"
+  ]
+}

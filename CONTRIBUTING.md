@@ -93,6 +93,11 @@ task check   # every check this repository runs in CI, in parallel
 
 `task --list` shows the individual checks, `check:<name>`, if you want to run just one.
 
+A pull request runs a macOS job in CI only when a changed file matches the paths of that job in
+`.github/affected-checks.json`. Otherwise GitHub skips the job. A push to `main` and the release
+pull request run all macOS jobs. When a macOS check starts to read another path, add that path to
+the map. When in doubt, add it.
+
 ## Build from source
 
 ```sh
