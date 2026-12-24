@@ -41,13 +41,6 @@ tasks:
     cmds:
       - goreleaser release --snapshot --clean --skip=sign
 
-  release:image-sign:
-    desc: Sign the image index IMAGE@DIGEST keyless with cosign. Runs in the publish workflow, which grants the OIDC token
-    requires:
-      vars: [IMAGE, DIGEST]
-    cmds:
-      - cosign sign --yes "{{.IMAGE}}@{{.DIGEST}}"
-
   release:image-verify:
     desc: >-
       Verify that WORKFLOW of REPOSITORY signed IMAGE@DIGEST on REF, as a user of the image does. The signer
@@ -105,6 +98,38 @@ tasks:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
       - python scripts/publish_sites.py verify
+
+  release:image:
+    desc: >-
+      Build the image of the program for amd64 and arm64 with QEMU. Pushes nothing. Needs
+      RELEASE_TAG and REPO_OWNER
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py image release-me
+
+  release:image-platform:
+    desc: >-
+      Build one platform of the image of the program on this runner, push it by digest with SBOM
+      and provenance and write its digest into dist/digests. Runs only in the workflow publish.
+      Needs RELEASE_TAG and REPO_OWNER
+    vars:
+      PLATFORM: '{{.PLATFORM | default "linux/amd64"}}'
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py image-platform release-me {{.PLATFORM}}
+
+  release:image-manifest:
+    desc: >-
+      Join the digests of the image of the program in dist/digests into one index, tag it with the
+      version, check it, sign it and move latest for the newest stable release. A published version
+      is only checked and signed. Runs only in the workflow publish. Needs RELEASE_TAG and
+      REPO_OWNER
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/publish_sites.py image-manifest release-me
 
   release:site-image:
     desc: >-
