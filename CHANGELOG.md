@@ -1,5 +1,31 @@
 # Changelog
 
+## [v0.9.0](https://github.com/ostendorf-cloud/release-me/compare/v0.8.0...v0.9.0) (2026-12-23)
+
+### Features
+
+- **skills:** set up GitLab repositories with the setup skill ([#285](https://github.com/ostendorf-cloud/release-me/pull/285))
+- **skills:** complete the setup skill and ship the skills as a plugin ([#282](https://github.com/ostendorf-cloud/release-me/pull/282))
+- **publish:** build the site images per platform at the same time ([#281](https://github.com/ostendorf-cloud/release-me/pull/281))
+- **config:** rebase a release pull request that falls behind ([#278](https://github.com/ostendorf-cloud/release-me/pull/278))
+- **cli:** accept --version and version ([#270](https://github.com/ostendorf-cloud/release-me/pull/270))
+
+### Bug Fixes
+
+- **pr:** refuse two changelog paths that are links to one file ([#296](https://github.com/ostendorf-cloud/release-me/pull/296))
+- **pr:** keep the section of a changelog listed under files ([#295](https://github.com/ostendorf-cloud/release-me/pull/295))
+- **pr:** leave the release branch alone when the changelog has prose ([#293](https://github.com/ostendorf-cloud/release-me/pull/293))
+- **pr:** leave the release branch alone when a release file is a symlink ([#292](https://github.com/ostendorf-cloud/release-me/pull/292))
+- **pr:** ignore an open pull request with another target branch ([#291](https://github.com/ostendorf-cloud/release-me/pull/291))
+- **pr:** follow a symlinked release file when core.symlinks is false ([#290](https://github.com/ostendorf-cloud/release-me/pull/290))
+- **skills:** say check creates missing labels in the migration skill ([#288](https://github.com/ostendorf-cloud/release-me/pull/288))
+- **release:** release only pull requests merged into the default branch ([#289](https://github.com/ostendorf-cloud/release-me/pull/289))
+- **pr:** report a lost push lease worded as a failed ref lock ([#286](https://github.com/ostendorf-cloud/release-me/pull/286))
+- **gitlab:** release after a fast-forward merge without squash ([#283](https://github.com/ostendorf-cloud/release-me/pull/283))
+- **task:** verify an image against the workflow and ref of its signer ([#280](https://github.com/ostendorf-cloud/release-me/pull/280))
+- **landing:** show the flag of the current language in the switch ([#273](https://github.com/ostendorf-cloud/release-me/pull/273))
+- serve the documentation on docs.release-me.dev ([#272](https://github.com/ostendorf-cloud/release-me/pull/272))
+
 ## [v0.8.0](https://github.com/ostendorf-cloud/release-me/compare/v0.7.0...v0.8.0) (2026-12-19)
 
 ### Features
