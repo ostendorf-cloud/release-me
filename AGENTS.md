@@ -30,8 +30,9 @@ and are not repeated here.
   request, as the jobs `commit-subjects` and `commit-signoff`. `check_commit_signatures.py`
   asks the GitHub API whether every commit of a pull request is verified, as the job
   `commit-signatures`. The license checks live here too: `license_files.py`,
-  `check_license_headers.py` and `check_license_spdx.py`. No shell script is left in the
-  repository.
+  `check_license_headers.py` and `check_license_spdx.py`. `affected_checks.py` lists the macOS
+  checks a pull request can affect, from `.github/affected-checks.json`, as the job
+  `affected`. No shell script is left in the repository.
 - `docs/`: the user documentation as Markdown in duxt's numbered layout, English in `docs/` and
   German in `docs/de/`. `apps/docs/`: the duxt site that builds it. `task dev:docs` serves it.
   A change a user sees changes both languages.
@@ -141,6 +142,7 @@ knows, of the types that take a comment. A symlink to a source file is covered b
 
 - The jobs `action-run-release` and `action-run-source` run `uses: ./action` in dry-run mode, not a
   task: they test the action the way a consumer calls it.
+- The job `affected` runs no task and is no check. It only decides which macOS jobs run.
 - `check:renovate-config` reads `renovate.json` as JSON and compiles its patterns. It does not
   know the schema of Renovate, because the npm package of Renovate fails the trust policy of
   mise at the moment.

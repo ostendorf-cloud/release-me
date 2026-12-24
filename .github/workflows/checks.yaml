@@ -3,6 +3,11 @@ name: checks
 
 # One written-out job per check, named like the check. Each job runs exactly
 # one task, the same one a person runs locally.
+#
+# A pull request skips each macOS job that the job `affected` does not list. A push to main and
+# the release pull request run all of them. All of them also run when `affected` fails, which is
+# why their condition reads its result: a plain `needs` would skip them, and a skipped job counts
+# as passed.
 
 on:
   push:
@@ -20,6 +25,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The one job that runs no task and is no check: it lists the macOS checks that the
+  # changed files of a pull request can affect, from .github/affected-checks.json.
+  affected:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      checks: ${{ steps.affected.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python
+      - id: affected
+        run: >-
+          python scripts/affected_checks.py --event "$EVENT" --base "$BASE" --head "$HEAD"
+          --repository "$REPOSITORY" --head-ref="$HEAD_REF"
+          --head-repository="$HEAD_REPOSITORY"
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+
   action-test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -69,6 +102,10 @@ jobs:
 
   # The same run on macOS, whose own python3 is the oldest the action supports.
   action-run-release-macos:
+    needs: affected
+    if: >-
+      ${{ !cancelled() && (needs.affected.result != 'success' ||
+      contains(fromJSON(needs.affected.outputs.checks), 'action-run-release-macos')) }}
     runs-on: macos-latest
     timeout-minutes: 10
     permissions:
@@ -441,6 +478,10 @@ jobs:
   # Both platforms .goreleaser.yaml ships. The CLI shells out to git and
   # manipulates paths constantly, so darwin is tested, not assumed.
   go-test-macos:
+    needs: affected
+    if: >-
+      ${{ !cancelled() && (needs.affected.result != 'success' ||
+      contains(fromJSON(needs.affected.outputs.checks), 'go-test-macos')) }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -695,6 +736,10 @@ jobs:
   # The binary built from this checkout runs end to end on each system the
   # releases ship for.
   smoke-macos:
+    needs: affected
+    if: >-
+      ${{ !cancelled() && (needs.affected.result != 'success' ||
+      contains(fromJSON(needs.affected.outputs.checks), 'smoke-macos')) }}
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
