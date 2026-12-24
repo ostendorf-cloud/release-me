@@ -1,27 +1,31 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The publish steps of the sites of a release: the docs image, the landing image and the chart.
+"""The publish steps of the images and the chart of a release: program, docs, landing and chart.
 
-The publish workflow calls these steps through the tasks `release:site-image-platform`,
-`release:site-image-manifest` and `release:chart`. The step `image` builds both platforms of an
-image locally with QEMU and pushes nothing. The workflow publishes an image in two steps: the
-step `image-platform` builds one platform on a native runner, pushes it by digest and writes the
-digest into a file, and the step `image-manifest` joins the digests of both platforms into one
-index, tags it with the version, checks it and signs it. Both refuse to run outside the workflow
-`publish` of GitHub Actions, as does `--publish chart`.
+The publish workflow calls these steps through the tasks `release:image-platform`,
+`release:image-manifest`, `release:site-image-platform`, `release:site-image-manifest` and
+`release:chart`. The step `image` builds both platforms of an image locally with QEMU and pushes
+nothing. The workflow publishes an image in two steps: the step `image-platform` builds one
+platform on a native runner, pushes it by digest and writes the digest into a file, and the step
+`image-manifest` joins the digests of both platforms into one index, tags it with the version,
+checks it and signs it. Both refuse to run outside the workflow `publish` of GitHub Actions, as
+does `--publish chart`.
 
 The tag comes from RELEASE_TAG, for example `v1.2.3`. The registry owner comes
 from REPO_OWNER and is written in lower case. The revision is the full commit
-hash of the checkout. The image gets one tag: the version. No tag moves.
+hash of the checkout. An image gets one tag, the version. The only tag that moves is `latest`
+of the program image `release-me`: it is set to the digest of the newest stable release, after
+the signature of that digest is verified.
 
-The images start from the static-server base image that their Containerfiles pin by digest.
+The images of the sites start from the static-server base image that their Containerfiles pin by
+digest.
 
-A step completes what is missing and never overwrites: an image or a chart that is already
-in the registry is only signed if it has no signature.
+A step completes what is missing and never overwrites a version: an image or a chart that is
+already in the registry is only signed if it has no signature.
 
 Usage:
-    python scripts/publish_sites.py image docs|landing
-    python scripts/publish_sites.py image-platform docs|landing linux/amd64|linux/arm64
-    python scripts/publish_sites.py image-manifest docs|landing
+    python scripts/publish_sites.py image docs|landing|release-me
+    python scripts/publish_sites.py image-platform docs|landing|release-me linux/amd64|linux/arm64
+    python scripts/publish_sites.py image-manifest docs|landing|release-me
     python scripts/publish_sites.py [--publish] chart
     python scripts/publish_sites.py verify
 """
@@ -49,9 +53,12 @@ CHART_NAME = "release-me"
 CHART_FILE = (
     Path(__file__).resolve().parent.parent / "charts" / CHART_NAME / "Chart.yaml"
 )
-# The images: the Containerfile and the name in the registry. The image of the program has its
-# own workflow and the name release-me.
+# The image of the program. Unlike the site images it has the tag `latest`, and the workflow URL
+# as the builder of its provenance.
+PROGRAM = "release-me"
+# The images: the Containerfile and the name in the registry.
 IMAGES = {
+    PROGRAM: ("build/release-me/Containerfile", "release-me"),
     "docs": ("build/docs/Containerfile", "release-me-docs"),
     "landing": ("build/landing/Containerfile", "release-me-landing"),
 }
@@ -153,11 +160,13 @@ def platform_command(
     owner: str,
     created: str,
     metadata_file: str,
+    builder_id: str = "",
 ) -> list[str]:
     """The build of one platform. It pushes the image by digest, without a tag, with SBOM and
     provenance. The index that carries the tag is made by `manifest_command`."""
     containerfile, image = IMAGES[name]
     reference = registry_path(owner, image)
+    provenance = f"mode=max,builder-id={builder_id}" if builder_id else "mode=max"
     output = (
         f"type=image,name={reference},push-by-digest=true,name-canonical=true,push=true"
     )
@@ -169,7 +178,7 @@ def platform_command(
         "--build-arg", f"REVISION={revision}",
         "--label", f"org.opencontainers.image.created={created}",
         "--sbom", f"generator={SBOM_SCANNER}",
-        "--provenance", "mode=max",
+        "--provenance", provenance,
         "--metadata-file", metadata_file,
         "--output", output,
         ".",
@@ -276,8 +285,11 @@ def sign_if_missing(
         run(["cosign", "sign", "--yes", target], None, None)
 
 
-def check_index(run: Runner, reference: str, version: str) -> None:
-    """Fails unless the index has an image and an attestation for every platform."""
+def check_index(
+    run: Runner, reference: str, version: str, require_attestations: bool = True
+) -> None:
+    """Fails unless the index has an image and an attestation for every platform. When the
+    attestations are not required, a missing one is only a warning."""
     output = lookup(
         run,
         [
@@ -309,7 +321,11 @@ def check_index(run: Runner, reference: str, version: str) -> None:
         if platform not in images:
             missing.append(platform)
         elif images[platform] not in attested:
-            missing.append(f"the attestation of {platform}")
+            attestation = f"the attestation of {platform}"
+            if require_attestations:
+                missing.append(attestation)
+            else:
+                print(f"::warning::{reference}:{version} is missing {attestation}")
     if missing:
         raise ValueError(f"{reference}:{version} is missing {', '.join(missing)}")
 
@@ -337,6 +353,7 @@ def release_image_platform(
     revision: str,
     now: datetime,
     directory: Path = DIGEST_DIR,
+    builder_id: str = "",
 ) -> None:
     """Builds one platform and pushes it by digest. A version that is in the registry is not
     built again, and its digest file stays empty."""
@@ -350,11 +367,70 @@ def release_image_platform(
     with tempfile.TemporaryDirectory() as tmp:
         metadata = Path(tmp) / "metadata.json"
         command = platform_command(
-            name, platform, version, revision, owner, created, str(metadata)
+            name,
+            platform,
+            version,
+            revision,
+            owner,
+            created,
+            str(metadata),
+            builder_id,
         )
         run(command, None, None)
         digest = digest_from_metadata(metadata.read_text())
     target.write_text(digest)
+
+
+def newest_stable_tag(run: Runner, repository: str) -> str | None:
+    """The tag of the highest version among the releases that are neither a draft nor a
+    pre-release, or None."""
+    output = run(
+        [
+            "gh",
+            "api",
+            "--paginate",
+            f"repos/{repository}/releases",
+            "--jq",
+            ".[] | select((.draft or .prerelease) | not) | .tag_name",
+        ],
+        None,
+        None,
+    )
+    stable: dict[tuple[int, ...], str] = {}
+    for line in output.splitlines():
+        match = TAG_PATTERN.fullmatch(line.strip())
+        if match and "-" not in match.group(1):
+            stable[tuple(map(int, match.group(1).split(".")))] = match.group(0)
+    return stable[max(stable)] if stable else None
+
+
+def move_latest(
+    run: Runner, owner: str, repository: str, image: str, tag: str, digest: str
+) -> None:
+    """Sets `latest` to the digest of this release, if it is the newest stable release."""
+    reference = registry_path(owner, image)
+    newest = newest_stable_tag(run, repository)
+    if tag != newest:
+        found = f"the newest stable release is {newest}" if newest else "there is none"
+        print(
+            f"{reference}:latest stays: {tag} is not the newest stable release, {found}"
+        )
+        return
+    if published_digest(run, owner, image, "latest") == digest:
+        return
+    # A single index is copied unchanged, so its digest and with it the signature stay.
+    run(
+        [
+            "docker", "buildx", "imagetools", "create",
+            "--tag", f"{reference}:latest",
+            f"{reference}@{digest}",
+        ],
+        None,
+        None,
+    )  # fmt: skip
+    found = published_digest(run, owner, image, "latest")
+    if found != digest:
+        raise ValueError(f"{reference}:latest has the digest {found}, not {digest}")
 
 
 def release_image_manifest(
@@ -367,11 +443,15 @@ def release_image_manifest(
 ) -> None:
     """Creates the index of an image from the digests of its platforms, tags it, checks it and
     signs it. A version that is in the registry is not created again, only checked and signed
-    if it has no signature."""
+    if it has no signature.
+
+    For the image of the program, a published version may lack an attestation, the signature is
+    verified, and then `latest` moves if this is the newest stable release."""
     version = version_from_tag(tag)
     image = IMAGES[name][1]
     reference = registry_path(owner, image)
     digest = published_digest(run, owner, image, version)
+    created = digest is None
     if digest is None:
         digests = []
         for platform in IMAGE_PLATFORMS:
@@ -386,8 +466,13 @@ def release_image_manifest(
             raise ValueError(
                 f"the index of {reference}:{version} is not in the registry"
             )
-    check_index(run, reference, version)
+    check_index(run, reference, version, created or name != PROGRAM)
     sign_if_missing(run, reference, digest, repository, tag)
+    if name != PROGRAM:
+        return
+    if not is_signed(run, f"{reference}@{digest}", repository, tag):
+        raise ValueError(f"{reference}@{digest} has no signature after signing")
+    move_latest(run, owner, repository, image, tag, digest)
 
 
 def chart_versions(text: str) -> tuple[str, str]:
@@ -482,7 +567,10 @@ def subprocess_runner(
     env: Mapping[str, str] | None = None,
     stdin: str | None = None,
 ) -> str:
-    """Runs a command, lets its output through and returns it. A failure keeps the output."""
+    """Runs a command, lets its output through and returns it. A failure keeps the output.
+
+    The log gets a final newline where the output has none, so that the next line, for example a
+    `::warning::` annotation, starts on its own. The returned text is unchanged."""
     merged = {**os.environ, **(env or {})}
     result = subprocess.run(
         list(command),
@@ -493,7 +581,8 @@ def subprocess_runner(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    print(result.stdout, end="")
+    end = "" if not result.stdout or result.stdout.endswith("\n") else "\n"
+    print(result.stdout, end=end)
     if result.returncode != 0:
         raise subprocess.CalledProcessError(
             result.returncode, list(command), output=result.stdout
@@ -507,6 +596,15 @@ def git_revision(run: Runner) -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("git gave no commit hash")
     return revision
+
+
+def workflow_run_url(env: Mapping[str, str]) -> str:
+    """The URL of this attempt of the workflow run."""
+    return (
+        f"{env.get('GITHUB_SERVER_URL', '')}/{env.get('GITHUB_REPOSITORY', '')}"
+        f"/actions/runs/{env.get('GITHUB_RUN_ID', '')}"
+        f"/attempts/{env.get('GITHUB_RUN_ATTEMPT', '')}"
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -549,6 +647,7 @@ def main(argv: list[str]) -> int:
                 owner,
                 git_revision(run),
                 datetime.now(UTC),
+                builder_id=workflow_run_url(env) if args.name == PROGRAM else "",
             )
         elif args.step == "image-manifest":
             release_image_manifest(
