@@ -35,7 +35,9 @@ const (
 	project   = "root/release-demo"
 	// readyTimeout covers the boot of GitLab, which takes minutes, and the reconfigure
 	// before it.
-	readyTimeout   = 20 * time.Minute
+	readyTimeout = 20 * time.Minute
+	// mergeTimeout covers the background work of GitLab before it accepts a merge.
+	mergeTimeout   = 2 * time.Minute
 	composeProject = "release-me-gitlab-test"
 	caPath         = "/etc/ssl/gitlab-ca.pem"
 	tokenPath      = "/run/gitlab-token"
@@ -139,8 +141,7 @@ func TestReleaseMeAgainstGitLab(t *testing.T) {
 		release = updated
 	})
 
-	t.Run("run tags and releases after the merge", func(t *testing.T) {
-		g.waitMergeable(t, release.IID)
+	merged := t.Run("run tags and releases after the merge", func(t *testing.T) {
 		merged := g.merge(t, release.IID)
 		g.releaseMe(t, "run")
 
@@ -168,6 +169,10 @@ func TestReleaseMeAgainstGitLab(t *testing.T) {
 		g.expectFile(t, "main", "VERSION", "0.2.0 # release-me: version\n")
 		g.expectFileContains(t, "main", "CHANGELOG.md", "add a greeting")
 	})
+
+	if !merged {
+		t.Fatal("the merge subtest failed, the later subtests need its merge, tag and release and did not run")
+	}
 
 	t.Run("a second run changes nothing", func(t *testing.T) {
 		tagBefore := g.tag(t, "v0.2.0").Commit.ID
@@ -197,7 +202,6 @@ func TestReleaseMeAgainstGitLab(t *testing.T) {
 		if !strings.Contains(next.Title, "0.3.0") {
 			t.Errorf("title %q does not name 0.3.0", next.Title)
 		}
-		g.waitMergeable(t, next.IID)
 		merged := g.mergeUntil(t, next.IID, func(mr mergeRequest) bool { return mr.State == "merged" })
 		t.Logf("fast-forward merge of !%d: merge_commit_sha=%q squash_commit_sha=%q sha=%q",
 			merged.IID, merged.MergeCommitSHA, merged.SquashCommitSHA, merged.SHA)
@@ -546,22 +550,47 @@ func (g *instance) mergeFeature(t *testing.T, branch, title, file, content strin
 	var created mergeRequest
 	g.api(t, http.MethodPost, "/projects/"+projectID()+"/merge_requests",
 		map[string]any{"source_branch": branch, "target_branch": "main", "title": title}, &created)
-	g.waitMergeable(t, created.IID)
 	g.merge(t, created.IID)
 }
 
-func (g *instance) waitMergeable(t *testing.T, iid int) {
+// waitMergeable waits until GitLab has processed the last push to the source
+// branch and calls the merge request mergeable.
+func (g *instance) waitMergeable(t *testing.T, iid int, deadline time.Time) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Minute)
 	for tick := time.NewTicker(time.Second); ; <-tick.C {
 		mr := g.mergeRequest(t, iid)
-		if mr.DetailedMergeSt == "mergeable" {
+		head := g.branchHead(t, mr.SourceBranch)
+		if mr.DetailedMergeSt == "mergeable" && mr.SHA == head {
 			tick.Stop()
 			return
 		}
 		if time.Now().After(deadline) || t.Context().Err() != nil {
 			tick.Stop()
-			t.Fatalf("merge request !%d is %q, not mergeable", iid, mr.DetailedMergeSt)
+			t.Fatalf("merge request !%d is not ready to merge: last status %q at %s, the source branch is at %s",
+				iid, mr.DetailedMergeSt, mr.SHA, head)
+		}
+	}
+}
+
+// accept waits until a merge request can be merged and merges it. GitLab can
+// answer 405 right after it said "mergeable", so only that answer is tried again.
+func (g *instance) accept(t *testing.T, iid int) {
+	t.Helper()
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d/merge", projectID(), iid)
+	deadline := time.Now().Add(mergeTimeout)
+	for tick := time.NewTicker(time.Second); ; <-tick.C {
+		g.waitMergeable(t, iid, deadline)
+		status, text := g.call(t, http.MethodPut, path, map[string]any{}, nil)
+		if status/100 == 2 {
+			tick.Stop()
+			return
+		}
+		mr := g.mergeRequest(t, iid)
+		t.Logf("merge of !%d: status %d, detailed_merge_status %q at %s", iid, status, mr.DetailedMergeSt, mr.SHA)
+		if status != http.StatusMethodNotAllowed || time.Now().After(deadline) || t.Context().Err() != nil {
+			tick.Stop()
+			t.Fatalf("merge request !%d was not merged, last status %q: PUT %s: status %d: %s",
+				iid, mr.DetailedMergeSt, path, status, text)
 		}
 	}
 }
@@ -577,11 +606,10 @@ func (g *instance) merge(t *testing.T, iid int) mergeRequest {
 // mergeUntil merges a merge request and polls it until done accepts it.
 func (g *instance) mergeUntil(t *testing.T, iid int, done func(mergeRequest) bool) mergeRequest {
 	t.Helper()
-	var merged mergeRequest
-	g.api(t, http.MethodPut, fmt.Sprintf("/projects/%s/merge_requests/%d/merge", projectID(), iid), map[string]any{}, &merged)
+	g.accept(t, iid)
 	deadline := time.Now().Add(time.Minute)
 	for tick := time.NewTicker(time.Second); ; <-tick.C {
-		merged = g.mergeRequest(t, iid)
+		merged := g.mergeRequest(t, iid)
 		if done(merged) {
 			tick.Stop()
 			return merged
