@@ -121,7 +121,7 @@
     },
     "forges": {
       "title": "GitHub and GitLab",
-      "text": "The same commands and the same configuration work on both, self hosted instances included."
+      "text": "The same commands and the same configuration work on both, self hosted GitLab instances included."
     },
     "dryRun": {
       "title": "Dry run",

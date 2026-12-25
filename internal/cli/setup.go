@@ -108,7 +108,8 @@ const ciServerURLEnv = "CI_SERVER_URL"
 
 // resolveBaseURL picks the GitLab base URL: the base-url key, then the
 // CI_SERVER_URL variable, then "" for the forge's own default,
-// https://gitlab.com. Other forges have no base URL here.
+// https://gitlab.com. GitHub has no base URL: its origin must be on
+// github.com, whether the forge key names it or not.
 //
 // A base URL that did not come from release-me.yaml is checked against the
 // origin remote's host before any request goes out, so the token of a self
@@ -118,6 +119,9 @@ const ciServerURLEnv = "CI_SERVER_URL"
 // SSH remote can use another host name than the web address. A remote that
 // cannot be read skips the check: nothing can be pushed or compared then.
 func resolveBaseURL(ctx context.Context, dir, forgeName, configured string, getenv func(string) string) (string, error) {
+	if forgeName == "github" {
+		return configured, checkGitHubRemote(ctx, dir)
+	}
 	if forgeName != "gitlab" || configured != "" {
 		return configured, nil
 	}
@@ -139,6 +143,25 @@ func resolveBaseURL(ctx context.Context, dir, forgeName, configured string, gete
 			"so the token is not sent to the wrong host", remoteHost, baseHost, source, ciServerURLEnv)
 	}
 	return base, nil
+}
+
+// checkGitHubRemote refuses an origin that is not on github.com before any
+// request goes out: the GitHub client always calls api.github.com, so the
+// token of another host would be sent there. ssh.github.com is GitHub's host
+// for SSH over port 443. An origin that is missing or cannot be read is
+// refused too.
+func checkGitHubRemote(ctx context.Context, dir string) error {
+	remote, err := originRemoteHost(ctx, dir)
+	if err != nil {
+		return err
+	}
+	host := hostname(remote)
+	if strings.EqualFold(host, "github.com") || strings.EqualFold(host, "ssh.github.com") {
+		return nil
+	}
+	return fmt.Errorf("origin remote host %q is not github.com: GitHub Enterprise is not supported, "+
+		"and an SSH host alias must be replaced by github.com in the origin URL, "+
+		"so the token is not sent to the wrong host", host)
 }
 
 // urlHostname returns the host name of rawURL without its port, and false

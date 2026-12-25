@@ -121,7 +121,7 @@
     },
     "forges": {
       "title": "GitHub und GitLab",
-      "text": "Dieselben Befehle und dieselbe Konfiguration laufen auf beiden, auch auf selbst betriebenen Instanzen."
+      "text": "Dieselben Befehle und dieselbe Konfiguration laufen auf beiden, auch auf selbst betriebenen GitLab-Instanzen."
     },
     "dryRun": {
       "title": "Trockenlauf",

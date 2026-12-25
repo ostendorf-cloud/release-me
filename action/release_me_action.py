@@ -8,7 +8,8 @@ way the shell scripts it replaces did:
     resolve-version   INPUT_VERSION, ACTION_REF, GITHUB_ACTION_PATH
     resolve-platform  RUNNER_OS, RUNNER_ARCH
     build-source      VERSION, GITHUB_ACTION_PATH, RUNNER_TEMP
-    download          DOWNLOAD_TOKEN, VERSION, OS, ARCH, RUNNER_TEMP
+    download          DOWNLOAD_TOKEN, WORKFLOW_TOKEN, GITHUB_SERVER_URL, VERSION, OS, ARCH,
+                      RUNNER_TEMP
     verify-checksum   VERSION, OS, ARCH, RUNNER_TEMP
     extract           OS, ARCH, RUNNER_TEMP
     run               GITHUB_TOKEN, COMPONENT, DRY_RUN, VERBOSE, RUNNER_TEMP
@@ -151,6 +152,19 @@ def build_source(action_path: str, version: str, runner_temp: str) -> None:
     )
 
 
+def download_token(environment: Mapping[str, str]) -> str:
+    """The token of the download, which always goes to github.com.
+
+    An explicit download token is sent as given. The token of the workflow belongs to the server
+    of the runner, so it is sent only when that server is github.com.
+    """
+    if environment.get("DOWNLOAD_TOKEN"):
+        return environment["DOWNLOAD_TOKEN"]
+    if environment.get("GITHUB_SERVER_URL") == "https://github.com":
+        return environment.get("WORKFLOW_TOKEN", "")
+    return ""
+
+
 def origin(url: str) -> tuple[str, str, int | None]:
     parts = urllib.parse.urlsplit(url)
     return parts.scheme, parts.hostname or "", parts.port
@@ -199,9 +213,8 @@ def fetch(
     the token rule of the redirect handler holds on each.
     """
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
-        request = urllib.request.Request(
-            url, headers={"Authorization": f"Bearer {token}"}
-        )
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        request = urllib.request.Request(url, headers=headers)
         try:
             with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
                 return response.read()
@@ -396,7 +409,7 @@ def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
                 environment["VERSION"],
                 environment["OS"],
                 environment["ARCH"],
-                environment["DOWNLOAD_TOKEN"],
+                download_token(environment),
                 environment["RUNNER_TEMP"],
                 env=environment,
             )
