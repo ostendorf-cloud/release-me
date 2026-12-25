@@ -4,6 +4,7 @@
 package updater_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/updater"
@@ -600,5 +601,42 @@ func TestUpdateTOMLRejectsAKeyNotFound(t *testing.T) {
 
 	if _, err := updater.UpdateTOML(content, "package.version", "0.2.0"); err == nil {
 		t.Fatal("UpdateTOML() error = nil, want an error")
+	}
+}
+
+func TestUpdateYAMLRejectsAPathThatSkipsALevel(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		content string
+		key     string
+	}{
+		{name: "at the last segment", content: "app:\n  sidecar:\n    version: 1.0.0\n", key: "app.version"},
+		{name: "at a middle segment", content: "app:\n  extra:\n    sidecar:\n      version: 1.0.0\n", key: "app.sidecar.version"},
+		{name: "at the first segment", content: "deploy:\n  app:\n    version: 1.0.0\n", key: "app.version"},
+		{name: "into a list item", content: "app:\n  - name: api\n    version: 1.0.0\n", key: "app.version"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := updater.UpdateYAML(tc.content, tc.key, "2.0.0")
+			if err == nil || !strings.Contains(err.Error(), "not found") {
+				t.Fatalf("UpdateYAML() = %q, %v, want a key not found error", got, err)
+			}
+		})
+	}
+}
+
+func TestUpdateYAMLChangesOnlyTheDirectChild(t *testing.T) {
+	t.Parallel()
+	content := "app:\n  sidecar:\n    version: 9.9.9\n  version: 0.1.0\n"
+	want := "app:\n  sidecar:\n    version: 9.9.9\n  version: 0.2.0\n"
+
+	got, err := updater.UpdateYAML(content, "app.version", "0.2.0")
+	if err != nil {
+		t.Fatalf("UpdateYAML() error = %v", err)
+	}
+	if got != want {
+		t.Fatalf("UpdateYAML() = %q, want %q", got, want)
 	}
 }

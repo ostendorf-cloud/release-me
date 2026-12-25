@@ -289,19 +289,21 @@ func braceDelta(line string) int {
 }
 
 // UpdateYAML replaces the scalar value at key, a dotted path of YAML
-// mapping keys such as "a.b.version", with version. Every mapping named by
-// a path segment but the last must be a bare "segment:" line; the nested
-// block it introduces is found through indentation, any consistent width.
-// A single-segment key names the top level only, indent zero: it is never
-// matched against a more indented, unrelated leaf of the same name. The
-// final segment's value may be bare, single or double quoted; everything
+// mapping keys such as "a.b.version", with version. The path is exact: the
+// first segment is a key at indent zero and every other one a direct child
+// of the segment before it, so a key of the same name at another depth or
+// inside a list item never matches. Every mapping named by a segment but
+// the last must be a bare "segment:" line; the nested block it introduces
+// is found through indentation, any consistent width. The final segment's
+// value may be bare, single or double quoted; everything
 // else on its line, a trailing comment included, is kept unchanged. An
 // error is returned when the path is not found in that shape.
 func UpdateYAML(content, key, version string) (string, error) {
 	segments := strings.Split(key, ".")
 	lines := strings.Split(content, "\n")
-	indents := make([]int, 0, len(segments))
-	matched := 0
+	// levels[n] is the indent of the direct children of the first n
+	// segments, -1 until the first child is read.
+	levels := []int{0}
 	final := valueLinePattern(`\s*` + regexp.QuoteMeta(segments[len(segments)-1]) + `\s*:\s*`)
 	for i, line := range lines {
 		trimmed := strings.TrimLeft(line, " \t")
@@ -309,21 +311,20 @@ func UpdateYAML(content, key, version string) (string, error) {
 			continue
 		}
 		indent := len(line) - len(trimmed)
-		for matched > 0 && indent <= indents[matched-1] {
-			matched--
-			indents = indents[:matched]
+		for len(levels) > 1 && indent <= levels[len(levels)-2] {
+			levels = levels[:len(levels)-1]
 		}
-		if matched < len(segments)-1 {
-			seg := segments[matched]
-			if regexp.MustCompile(`^` + regexp.QuoteMeta(seg) + `:\s*$`).MatchString(trimmed) {
-				indents = append(indents, indent)
-				matched++
-			}
+		matched := len(levels) - 1
+		if levels[matched] < 0 {
+			levels[matched] = indent
+		}
+		if indent != levels[matched] {
 			continue
 		}
-		if matched == 0 && indent != 0 {
-			// A single-segment key names the top level; a deeper,
-			// unrelated leaf of the same name is not a match.
+		if matched < len(segments)-1 {
+			if regexp.MustCompile(`^` + regexp.QuoteMeta(segments[matched]) + `:\s*$`).MatchString(trimmed) {
+				levels = append(levels, -1)
+			}
 			continue
 		}
 		if m := final.FindStringSubmatch(line); m != nil {
