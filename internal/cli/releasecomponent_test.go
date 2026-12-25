@@ -665,3 +665,60 @@ func TestNestedChildrenCountOnlyForTheComponentsTheyReach(t *testing.T) {
 		})
 	}
 }
+
+// TestNestedChildrenStayPerComponentSinceAnEarlierPreRelease merges a second
+// pull request with one child in a and one in b after a pre-release of a. The
+// next service pack and the next release candidate of a list the child of a
+// alone.
+func TestNestedChildrenStayPerComponentSinceAnEarlierPreRelease(t *testing.T) {
+	cases := []struct {
+		name     string
+		strategy string
+		tag      string
+	}{
+		{name: "service pack", strategy: "\n    versioning-strategy: service-pack", tag: "a/v1.0.0-sp.1"},
+		{name: "release candidate", tag: "a/v1.0.1-rc.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newRepo(t)
+			writeConfig(t, dir, "changelog-source: nested\ncomponents:\n  a:\n    path: a"+tc.strategy+"\n  b:\n    path: b\n")
+			writeFiles(t, dir, "chore: scaffold", map[string]string{"a/README.md": "a\n", "b/README.md": "b\n"})
+			runGit(t, dir, "tag", "a/v1.0.0")
+			writeFiles(t, dir, "fix: reject an empty token", map[string]string{"a/token.go": "package a\n"})
+			runGit(t, dir, "tag", tc.tag)
+			runGit(t, dir, "checkout", "-q", "-b", "cleanup")
+			writeFiles(t, dir, "fix: close the response body", map[string]string{"a/api.go": "package a\n"})
+			writeFiles(t, dir, "fix: keep the session", map[string]string{"b/session.go": "package b\n"})
+			runGit(t, dir, "checkout", "-q", "main")
+			runGit(t, dir, "merge", "--no-ff", "-q", "-m", "Merge pull request #7 from owner/cleanup", "cleanup")
+
+			cfg := loadConfig(t, dir)
+			f := &forgetest.Fake{Responses: map[int]forgetest.Response{
+				7: {PullRequest: forge.PullRequest{Title: "chore: clean up", URL: "https://example.invalid/pull/7"}},
+			}}
+			comp := cfg.Resolve()[0]
+			results, err := computeReleases(t.Context(), dir, cfg, []config.ResolvedComponent{comp}, "owner", "repo", f, discardLogger())
+			if err != nil {
+				t.Fatalf("computeReleases() error = %v", err)
+			}
+			entries := results[0].rel.entries
+			if tc.strategy == "" {
+				_, entries, _, err = preReleaseEntries(t.Context(), f, dir, cfg, comp, []string{comp.TagPrefix}, "owner", "repo", results[0].rel, "rc", discardLogger())
+				if err != nil {
+					t.Fatalf("preReleaseEntries() error = %v", err)
+				}
+			}
+
+			var got []string
+			for _, e := range entries {
+				for _, s := range e.SubEntries {
+					got = append(got, s.Description)
+				}
+			}
+			if want := []string{"close the response body"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("children = %q, want %q", got, want)
+			}
+		})
+	}
+}
