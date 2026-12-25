@@ -2,11 +2,13 @@
 """Tests of the publish steps of the images and the chart, with every command replaced."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from collections.abc import Mapping, Sequence
@@ -294,6 +296,8 @@ class Publish(unittest.TestCase):
             text = " ".join(command)
             if text.startswith("docker buildx imagetools inspect --raw"):
                 return index()
+            if text.startswith("docker buildx imagetools create --dry-run"):
+                return index()
             if text.startswith("docker buildx imagetools inspect"):
                 published["count"] += 1
                 if published["count"] == 1:
@@ -308,7 +312,7 @@ class Publish(unittest.TestCase):
             return ""
 
         self.manifest(run)  # type: ignore[arg-type]
-        create = recorder.started("docker buildx imagetools create")
+        create = recorder.started("docker buildx imagetools create --tag")
         self.assertEqual(len(create), 1)
         self.assertEqual(
             create[0],
@@ -343,16 +347,23 @@ class Publish(unittest.TestCase):
             self.manifest(run)
 
     def test_the_manifest_of_a_published_version_only_checks_and_signs(self) -> None:
+        self.write_digests()
         run = Recorder(
             answers={
                 "docker buildx imagetools inspect --raw": index(),
+                "docker buildx imagetools create --dry-run": index(),
                 "docker buildx imagetools inspect": DIGEST,
             },
             fail={"cosign verify": "no signatures found"},
         )
         self.manifest(run)
-        self.assertEqual(run.started("docker buildx imagetools create"), [])
-        self.assertEqual(len(run.started("docker buildx imagetools inspect --raw")), 1)
+        self.assertEqual(run.started("docker buildx imagetools create --tag"), [])
+        # The comparison with this run's digests and the check of the platforms.
+        raw = run.started("docker buildx imagetools inspect --raw")
+        self.assertEqual(
+            [command[-1] for command in raw],
+            [f"ghcr.io/owner/release-me-landing@{DIGEST}"] * 2,
+        )
         self.assertEqual(len(run.started("cosign sign")), 1)
 
     def test_the_manifest_of_a_signed_published_version_signs_nothing(self) -> None:
@@ -366,9 +377,11 @@ class Publish(unittest.TestCase):
         self.assertEqual(run.started("cosign sign"), [])
 
     def test_a_published_index_that_lacks_a_platform_is_not_signed(self) -> None:
+        self.write_digests()
         run = Recorder(
             answers={
                 "docker buildx imagetools inspect --raw": index(arm64=False),
+                "docker buildx imagetools create --dry-run": index(arm64=False),
                 "docker buildx imagetools inspect": DIGEST,
             },
             fail={"cosign verify": "no signatures found"},
@@ -395,12 +408,12 @@ class Publish(unittest.TestCase):
 
     def test_an_index_with_both_platforms_and_their_attestations_passes(self) -> None:
         run = Recorder(answers={"docker buildx imagetools inspect --raw": index()})
-        release.check_index(run, "ghcr.io/owner/release-me-docs", "1.2.3")
+        release.check_index(run, "ghcr.io/owner/release-me-docs", "1.2.3", DIGEST)
         self.assertEqual(
             run.commands[0],
             [
                 "docker", "buildx", "imagetools", "inspect", "--raw",
-                "ghcr.io/owner/release-me-docs:1.2.3",
+                f"ghcr.io/owner/release-me-docs@{DIGEST}",
             ],
         )  # fmt: skip
 
@@ -411,7 +424,7 @@ class Publish(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, r"release-me-docs:1\.2\.3 is missing linux/arm64"
         ):
-            release.check_index(run, "ghcr.io/owner/release-me-docs", "1.2.3")
+            release.check_index(run, "ghcr.io/owner/release-me-docs", "1.2.3", DIGEST)
 
     def test_an_index_without_an_attestation_fails_and_names_it(self) -> None:
         run = Recorder(
@@ -420,7 +433,7 @@ class Publish(unittest.TestCase):
             }
         )
         with self.assertRaisesRegex(ValueError, "attestation of linux/arm64"):
-            release.check_index(run, "ghcr.io/owner/release-me-docs", "1.2.3")
+            release.check_index(run, "ghcr.io/owner/release-me-docs", "1.2.3", DIGEST)
 
     def test_a_denied_answer_for_an_existing_package_is_an_error(self) -> None:
         run = Recorder(fail={"docker buildx imagetools inspect": "denied"})
@@ -441,9 +454,7 @@ class Publish(unittest.TestCase):
     def test_another_signature_error_stops_the_run(self) -> None:
         run = Recorder(fail={"cosign verify": "the transparency log is down"})
         with self.assertRaises(subprocess.CalledProcessError):
-            release.sign_if_missing(
-                run, "ghcr.io/owner/release-me-docs", DIGEST, REPO, TAG
-            )
+            release.is_signed(run, f"ghcr.io/owner/release-me-docs@{DIGEST}", REPO, TAG)
 
     def test_the_metadata_needs_a_digest(self) -> None:
         self.assertEqual(
@@ -531,7 +542,9 @@ RUN_URL = "https://github.com/Owner/release-me/actions/runs/7/attempts/2"
 
 class Registry(Recorder):
     """A registry and the releases of the repository. `tags` maps a tag to its digest, and
-    creating a tag adds it. Signing adds the signature that `cosign verify` asks for."""
+    creating a tag adds it. Signing adds the signature that `cosign verify` asks for.
+    `built` is the index that a dry run makes of the digests of this run, by default the one
+    in the registry."""
 
     def __init__(
         self,
@@ -541,6 +554,7 @@ class Registry(Recorder):
         signed: bool = False,
         signing_works: bool = True,
         latest_after_create: str = DIGEST,
+        built: str | None = None,
     ) -> None:
         super().__init__()
         self.tags = dict(tags or {})
@@ -549,6 +563,7 @@ class Registry(Recorder):
         self.signed = signed
         self.signing_works = signing_works
         self.latest_after_create = latest_after_create
+        self.built = built or self.raw
 
     def __call__(
         self, command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None
@@ -564,6 +579,8 @@ class Registry(Recorder):
                     1, list(command), output="manifest unknown"
                 )
             return self.tags[tag]
+        if text.startswith("docker buildx imagetools create --dry-run"):
+            return self.built
         if text.startswith("docker buildx imagetools create"):
             tag = command[command.index("--tag") + 1].rsplit(":", 1)[1]
             self.tags[tag] = self.latest_after_create if tag == "latest" else DIGEST
@@ -582,7 +599,7 @@ class Registry(Recorder):
         names = []
         for command in self.commands:
             text = " ".join(command)
-            if text.startswith("docker buildx imagetools create"):
+            if text.startswith("docker buildx imagetools create --tag"):
                 tag = command[command.index("--tag") + 1].rsplit(":", 1)[1]
                 names.append(f"create {tag}")
             elif text.startswith("docker buildx imagetools inspect --raw"):
@@ -652,13 +669,22 @@ class ProgramImage(unittest.TestCase):
     ) -> None:
         run = Registry()
         self.manifest(run)
-        # The first verify asks whether a signature is there, the second one proves it.
+        # The first verify asks whether a signature is there, the second one proves it. The
+        # first check compares the index with this run, the second one looks at its platforms.
         self.assertEqual(
             run.steps(),
-            ["create 1.2.3", "check", "verify", "sign", "verify", "create latest"],
+            [
+                "create 1.2.3",
+                "verify",
+                "check",
+                "check",
+                "sign",
+                "verify",
+                "create latest",
+            ],
         )
         self.assertEqual(
-            run.started("docker buildx imagetools create")[1],
+            run.started("docker buildx imagetools create --tag")[1],
             [
                 "docker", "buildx", "imagetools", "create",
                 "--tag", f"{PROGRAM_REFERENCE}:latest",
@@ -727,21 +753,23 @@ class ProgramImage(unittest.TestCase):
             release.newest_stable_tag(run, REPO)
 
     def test_a_missing_attestation_of_a_published_version_is_a_warning(self) -> None:
-        run = Registry(tags={"1.2.3": DIGEST}, raw=index(arm64_attestation=False))
+        run = Registry(
+            tags={"1.2.3": DIGEST}, raw=index(arm64_attestation=False), signed=True
+        )
         output = self.manifest(run)
         self.assertIn(
             f"::warning::{PROGRAM_REFERENCE}:1.2.3 is missing "
             "the attestation of linux/arm64",
             output,
         )
-        self.assertEqual(len(run.started("cosign sign")), 1)
+        self.assertEqual(run.started("cosign sign"), [])
         self.assertIn("create latest", run.steps())
 
     def test_a_missing_attestation_of_a_new_index_fails(self) -> None:
         run = Registry(raw=index(arm64_attestation=False))
         with self.assertRaisesRegex(ValueError, "attestation of linux/arm64"):
             self.manifest(run)
-        self.assertEqual(run.steps(), ["create 1.2.3", "check"])
+        self.assertEqual(run.steps(), ["create 1.2.3", "verify", "check", "check"])
 
     def test_a_missing_platform_fails_without_a_signature(self) -> None:
         for tags in ({}, {"1.2.3": DIGEST}):
@@ -749,8 +777,81 @@ class ProgramImage(unittest.TestCase):
                 run = Registry(tags=tags, raw=index(arm64=False))
                 with self.assertRaisesRegex(ValueError, "missing linux/arm64"):
                     self.manifest(run)
-                self.assertEqual(run.started("cosign"), [])
+                self.assertEqual(run.started("cosign sign"), [])
                 self.assertNotIn("create latest", run.steps())
+
+
+# Another index than the one this run would create: it lacks an attestation.
+FOREIGN_INDEX = index(arm64_attestation=False)
+
+
+class UnsignedImage(unittest.TestCase):
+    """A version that is in the registry without a signature of this release."""
+
+    NAMES = ("landing", release.PROGRAM)
+
+    def setUp(self) -> None:
+        self.directory = Path(tempfile.mkdtemp()) / "digests"
+        self.directory.mkdir(parents=True)
+
+    def write_digests(self, name: str, arm64: str = ARM64_DIGEST) -> None:
+        (self.directory / f"{name}-amd64").write_text(AMD64_DIGEST)
+        (self.directory / f"{name}-arm64").write_text(arm64)
+
+    def manifest(self, run: Recorder, name: str) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.release_image_manifest(
+                run, name, TAG, "Owner", REPO, self.directory
+            )
+
+    def assert_stops(self, run: Registry, name: str) -> None:
+        with self.assertRaisesRegex(ValueError, "Nothing was signed"):
+            self.manifest(run, name)
+        self.assertEqual(run.started("cosign sign"), [])
+        self.assertNotIn("latest", run.tags)
+
+    def test_another_index_than_this_run_builds_stops(self) -> None:
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                self.write_digests(name)
+                run = Registry(tags={"1.2.3": DIGEST}, built=FOREIGN_INDEX)
+                self.assert_stops(run, name)
+
+    def test_empty_and_missing_digest_files_stop(self) -> None:
+        for name in self.NAMES:
+            with self.subTest(name=name, files="empty"):
+                self.write_digests(name, arm64="")
+                self.assert_stops(Registry(tags={"1.2.3": DIGEST}), name)
+            with self.subTest(name=name, files="missing"):
+                (self.directory / f"{name}-arm64").unlink()
+                self.assert_stops(Registry(tags={"1.2.3": DIGEST}), name)
+
+    def test_the_index_of_this_run_is_signed_by_digest_and_latest_moves(self) -> None:
+        self.write_digests(release.PROGRAM)
+        run = Registry(tags={"1.2.3": DIGEST})
+        self.manifest(run, release.PROGRAM)
+        self.assertEqual(
+            run.started("cosign sign"),
+            [["cosign", "sign", "--yes", f"{PROGRAM_REFERENCE}@{DIGEST}"]],
+        )
+        self.assertEqual(run.tags["latest"], DIGEST)
+        self.assertEqual(
+            run.started("docker buildx imagetools create --dry-run"),
+            [
+                [
+                    "docker", "buildx", "imagetools", "create", "--dry-run",
+                    f"{PROGRAM_REFERENCE}@{AMD64_DIGEST}",
+                    f"{PROGRAM_REFERENCE}@{ARM64_DIGEST}",
+                ]
+            ],
+        )  # fmt: skip
+
+    def test_a_signed_version_needs_no_digest_files(self) -> None:
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                run = Registry(tags={"1.2.3": DIGEST}, signed=True)
+                self.manifest(run, name)
+                self.assertEqual(run.started("cosign sign"), [])
 
 
 class SubprocessRunner(unittest.TestCase):
@@ -869,6 +970,120 @@ class Chart(unittest.TestCase):
                 False,
                 chart_file=self.chart_file('version: 0.0.0\nappVersion: "0.0.0"\n'),
             )
+
+
+CHART_FILES = (
+    ("release-me/Chart.yaml", CHART.encode()),
+    ("release-me/values.yaml", b"replicas: 1\n"),
+)
+CHART_REFERENCE = "ghcr.io/owner/charts/release-me"
+
+
+def archive(
+    files: Sequence[tuple[str, bytes]] = CHART_FILES,
+    mtime: int = 0,
+    link: str = "",
+) -> bytes:
+    """A chart package. `link` adds a symbolic link of that name."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, data in files:
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            member.mtime = mtime
+            tar.addfile(member, io.BytesIO(data))
+        if link:
+            member = tarfile.TarInfo(link)
+            member.type = tarfile.SYMTYPE
+            member.linkname = "/etc/passwd"
+            tar.addfile(member)
+    return buffer.getvalue()
+
+
+class ChartRegistry(Recorder):
+    """A registry that already holds `published` as the unsigned chart. `helm package` writes
+    the chart of this run, `helm pull` the published one."""
+
+    def __init__(
+        self, published: bytes, packaged: bytes, extra_layer: bool = False
+    ) -> None:
+        super().__init__(fail={"cosign verify": "no signatures found"})
+        self.published = published
+        self.packaged = packaged
+        layers = [{"digest": "sha256:" + hashlib.sha256(published).hexdigest()}]
+        if extra_layer:
+            layers.append({"digest": OLD_DIGEST})
+        self.manifest = json.dumps({"schemaVersion": 2, "layers": layers})
+
+    def __call__(
+        self, command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None
+    ) -> str:
+        output = super().__call__(command, env, stdin)
+        if list(command)[:2] == ["helm", "package"]:
+            target = Path(command[command.index("--destination") + 1])
+            (target / "release-me-1.2.3.tgz").write_bytes(self.packaged)
+        if list(command)[:2] == ["helm", "pull"]:
+            target = Path(command[command.index("--destination") + 1])
+            (target / "release-me-1.2.3.tgz").write_bytes(self.published)
+            return f"Digest: {DIGEST}"
+        if list(command)[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+            return self.manifest
+        return output
+
+
+class UnsignedChart(unittest.TestCase):
+    def publish(self, run: Recorder) -> None:
+        directory = Path(tempfile.mkdtemp())
+        chart = directory / "charts" / "release-me" / "Chart.yaml"
+        chart.parent.mkdir(parents=True)
+        chart.write_text(CHART)
+        release.release_chart(run, TAG, "Owner", REPO, True, chart_file=chart)
+
+    def test_a_chart_this_run_did_not_package_stops(self) -> None:
+        other = (CHART_FILES[0], ("release-me/values.yaml", b"replicas: 2\n"))
+        twice = (*CHART_FILES, CHART_FILES[1])
+        cases = (
+            ("other content", ChartRegistry(archive(other), archive())),
+            ("a second layer", ChartRegistry(archive(), archive(), extra_layer=True)),
+            ("a duplicate name", ChartRegistry(archive(twice), archive(twice))),
+            (
+                "a link",
+                ChartRegistry(
+                    archive(link="release-me/link"), archive(link="release-me/link")
+                ),
+            ),
+            ("no archive", ChartRegistry(b"not an archive", archive())),
+        )
+        for case, run in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    self.publish(run)
+                self.assertEqual(run.started("cosign sign"), [])
+                self.assertEqual(run.started("helm push"), [])
+
+    def test_the_same_content_with_other_file_times_is_signed_and_not_pushed(
+        self,
+    ) -> None:
+        published, packaged = archive(mtime=1), archive(mtime=2)
+        self.assertNotEqual(published, packaged)
+        run = ChartRegistry(published, packaged)
+        self.publish(run)
+        self.assertEqual(run.started("helm push"), [])
+        self.assertEqual(
+            run.started("cosign sign"),
+            [["cosign", "sign", "--yes", f"{CHART_REFERENCE}@{DIGEST}"]],
+        )
+        self.assertEqual(
+            run.started("docker buildx imagetools inspect")[0][-1],
+            f"{CHART_REFERENCE}@{DIGEST}",
+        )
+
+    def test_a_signed_chart_is_left_alone(self) -> None:
+        run = ChartRegistry(b"not an archive", archive())
+        run.fail = {}
+        self.publish(run)
+        self.assertEqual(run.started("cosign sign"), [])
+        self.assertEqual(run.started("helm push"), [])
 
 
 if __name__ == "__main__":
