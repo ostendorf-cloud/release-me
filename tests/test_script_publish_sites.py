@@ -2,6 +2,7 @@
 """Tests of the publish steps of the images and the chart, with every command replaced."""
 
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -11,7 +12,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -1000,6 +1001,34 @@ def archive(
     return buffer.getvalue()
 
 
+def rewrite(package: bytes, change: Callable[[bytearray], None]) -> bytes:
+    """The package with its tar stream changed."""
+    stream = bytearray(gzip.decompress(package))
+    change(stream)
+    return gzip.compress(bytes(stream), mtime=0)
+
+
+def hidden_file(package: bytes) -> bytes:
+    """The package with one more file, behind an old style header with letters in `devmajor`.
+    Python's tarfile ends its listing there without an error, Go's archive/tar reads on."""
+    member = tarfile.TarInfo("release-me/templates/extra.yaml")
+    data = b"kind: ConfigMap\n"
+    member.size = len(data)
+    header = bytearray(member.tobuf(tarfile.USTAR_FORMAT))
+    header[257:265] = bytes(8)  # no ustar magic
+    header[329:337] = b"letters\0"  # devmajor
+    header[148:156] = b" " * 8
+    header[148:156] = b"%06o\0 " % sum(header)
+    with tarfile.open(fileobj=io.BytesIO(package), mode="r:gz") as tar:
+        last = tar.getmembers()[-1]
+    end = last.offset_data + (last.size + 511) // 512 * 512
+
+    def insert(stream: bytearray) -> None:
+        stream[end:end] = bytes(header) + data.ljust(512, b"\0")
+
+    return rewrite(package, insert)
+
+
 class ChartRegistry(Recorder):
     """A registry that already holds `published` as the unsigned chart. `helm package` writes
     the chart of this run, `helm pull` the published one."""
@@ -1053,6 +1082,21 @@ class UnsignedChart(unittest.TestCase):
                 ),
             ),
             ("no archive", ChartRegistry(b"not an archive", archive())),
+            (
+                "a file that tarfile does not list",
+                ChartRegistry(hidden_file(archive()), archive()),
+            ),
+            ("a truncated archive", ChartRegistry(archive()[:-20], archive())),
+            (
+                "a damaged archive",
+                ChartRegistry(archive()[:10] + b"\xff" * 20, archive()),
+            ),
+            (
+                "bytes after the end",
+                ChartRegistry(
+                    rewrite(archive(), lambda s: s.extend(bytes(512))), archive()
+                ),
+            ),
         )
         for case, run in cases:
             with self.subTest(case=case):

@@ -171,8 +171,8 @@ tasks:
   release:chart:
     desc: >-
       Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. A published
-      version without a signature is signed only when it holds the files of this package. Needs
-      RELEASE_TAG and REPO_OWNER
+      version without a signature is signed only when it is this package apart from the file
+      times. Needs RELEASE_TAG and REPO_OWNER
     vars:
       PUBLISH: '{{.PUBLISH | default "false"}}'
     env:

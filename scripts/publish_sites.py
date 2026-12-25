@@ -22,7 +22,7 @@ digest.
 A step completes what is missing and never overwrites a version. An image or a chart that is
 already in the registry is reused when it has a signature of this release. Without one it is
 signed only when it equals what this run built: an image index the one that the digests of this
-run give, a chart the files of the package of this run. Otherwise the step stops and signs
+run give, a chart the package of this run apart from the file times. Otherwise the step stops and signs
 nothing.
 
 Usage:
@@ -36,6 +36,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -46,6 +47,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -315,37 +317,61 @@ def is_built_index(
     return json.loads(published) == json.loads(run([*create, *sources], None, None))
 
 
-def chart_content(package: bytes) -> dict[str, bytes]:
-    """The files of a chart package, read in memory. Refuses a name that occurs twice and
-    anything that is not a regular file."""
-    content: dict[str, bytes] = {}
+def tar_stream(package: bytes) -> bytes:
+    """The decompressed tar stream of a chart package."""
     try:
-        with tarfile.open(fileobj=io.BytesIO(package), mode="r:gz") as tar:
+        return gzip.decompress(package)
+    except (EOFError, OSError, zlib.error) as error:
+        raise ValueError(f"the chart package cannot be read: {error}") from error
+
+
+def header_offsets(stream: bytes) -> list[int]:
+    """Where the headers of the tar stream of the package of this run start. Refuses a name
+    that occurs twice and anything that is not a regular file."""
+    names: set[str] = set()
+    offsets: list[int] = []
+    try:
+        with tarfile.open(fileobj=io.BytesIO(stream), mode="r:") as tar:
             for member in tar.getmembers():
-                source = tar.extractfile(member) if member.isreg() else None
-                if source is None or member.name in content:
+                if not member.isreg() or member.name in names:
                     raise ValueError(
                         f"the chart package holds {member.name!r} twice or not as a file"
                     )
-                content[member.name] = source.read()
+                names.add(member.name)
+                # A long name has an extended header before the header of the file.
+                offsets += {member.offset, member.offset_data - tarfile.BLOCKSIZE}
     except tarfile.TarError as error:
         raise ValueError(f"the chart package cannot be read: {error}") from error
-    return content
+    return offsets
+
+
+def without_times(stream: bytes, offsets: Sequence[int]) -> bytes:
+    """The tar stream with the file time and the checksum of each header set to zero."""
+    masked = bytearray(stream)
+    for offset in offsets:
+        masked[offset + 136 : offset + 156] = bytes(20)
+    return bytes(masked)
 
 
 def is_built_chart(
     run: Runner, reference: str, digest: str, pulled: Path, package: Path
 ) -> bool:
-    """Whether the published chart holds the files of the package of this run. The manifest must
-    have the pulled file as its only layer. Two packages of one chart differ in the file times,
-    so the content is compared, not the archive."""
+    """Whether the published chart is the package of this run. The manifest must have the
+    pulled file as its only layer. Two packages of one chart differ in the file times, so the
+    tar streams are compared byte for byte without them. The published archive is never
+    parsed: Helm reads tar with other code, which can find files where `tarfile` sees none."""
     inspect = ["docker", "buildx", "imagetools", "inspect", "--raw"]
     manifest = json.loads(run([*inspect, f"{reference}@{digest}"], None, None))
     published = pulled.read_bytes()
     layer = f"sha256:{hashlib.sha256(published).hexdigest()}"
     if [entry.get("digest") for entry in manifest.get("layers") or []] != [layer]:
         return False
-    return chart_content(published) == chart_content(package.read_bytes())
+    built = tar_stream(package.read_bytes())
+    offsets = header_offsets(built)
+    found = tar_stream(published)
+    return len(found) == len(built) and without_times(found, offsets) == without_times(
+        built, offsets
+    )
 
 
 def last_digest(output: str) -> str:
@@ -591,7 +617,7 @@ def release_chart(
 ) -> None:
     """Packages the chart and with publish pushes it as OCI and signs its digest. A version that
     is in the registry is not pushed again. Without a signature of this release it is signed
-    only when it holds the files of this package, otherwise the step stops."""
+    only when it is this package apart from the file times, otherwise the step stops."""
     version = version_from_tag(tag)
     check_chart_versions(chart_file.read_text(), version)
     dist = dist or chart_file.parent.parent.parent / "dist"
