@@ -14,8 +14,9 @@ import (
 )
 
 // missingLabels returns the configured pending, tagged and pre-release type
-// labels that do not exist on the repository, the check ensureLabels applies
-// before doCheck and doPR write anything. unauthorized is true when the
+// labels that do not exist on the repository. ensureLabels applies it before
+// doCheck and proposeReleases write anything, a dry run of
+// proposeReleases calls it alone. unauthorized is true when the
 // forge rejected the credentials rather than failing for any other reason.
 func missingLabels(ctx context.Context, f forge.Forge, owner, repoName string, cfg config.Config) (missing []string, unauthorized bool, err error) {
 	repoLabels, err := f.RepositoryLabels(ctx, owner, repoName)
@@ -40,7 +41,7 @@ func missingLabels(ctx context.Context, f forge.Forge, owner, repoName string, c
 	return missing, false, nil
 }
 
-// ensureLabels is the check doCheck and doPR both apply before writing
+// ensureLabels is the check doCheck and proposeReleases apply before writing
 // anything: it calls missingLabels, and, with "labels.create-missing" at
 // its default true, creates every label missingLabels reports absent
 // instead of leaving the caller to report and fail on it, so missing

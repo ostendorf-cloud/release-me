@@ -596,3 +596,129 @@ func TestComputeReleasesSharesOneAttributionAcrossIndependentComponents(t *testi
 		t.Fatalf("logs = %q, want the unknown name warned once, got %d", logs.String(), n)
 	}
 }
+
+// TestNestedChildrenCountOnlyForTheComponentsTheyReach merges a pull
+// request whose branch changes a and b in separate commits, and a third
+// that reaches b through its footer alone. Each component takes its bump and
+// its entries from its own children.
+func TestNestedChildrenCountOnlyForTheComponentsTheyReach(t *testing.T) {
+	want := map[string][]string{"a": {"drop the v1 API"}, "b": {"keep the session", "describe the retry"}}
+	cases := []struct {
+		versioning string
+		versions   map[string]string
+	}{
+		{versioning: "independent", versions: map[string]string{"a": "2.0.0", "b": "1.0.1"}},
+		{versioning: "linked", versions: map[string]string{"a": "2.0.0", "b": "2.0.0"}},
+		{versioning: "locked", versions: map[string]string{"a": "2.0.0", "b": "2.0.0"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.versioning, func(t *testing.T) {
+			dir := newRepo(t)
+			writeConfig(t, dir, "versioning: "+tc.versioning+
+				"\nchangelog-source: nested\ncomponents:\n  a:\n    path: a\n  b:\n    path: b\n")
+			writeFiles(t, dir, "chore: scaffold", map[string]string{"a/README.md": "a\n", "b/README.md": "b\n"})
+			runGit(t, dir, "tag", "a/v1.0.0")
+			runGit(t, dir, "tag", "b/v1.0.0")
+			runGit(t, dir, "checkout", "-q", "-b", "cleanup")
+			writeFiles(t, dir, "feat!: drop the v1 API", map[string]string{"a/api.go": "package a\n"})
+			writeFiles(t, dir, "fix: keep the session", map[string]string{"b/session.go": "package b\n"})
+			writeFiles(t, dir, "fix: describe the retry\n\nRelease-Component: b", map[string]string{"docs/retry.md": "retry\n"})
+			runGit(t, dir, "checkout", "-q", "main")
+			runGit(t, dir, "merge", "--no-ff", "-q", "-m", "Merge pull request #7 from owner/cleanup", "cleanup")
+
+			cfg := loadConfig(t, dir)
+			f := &forgetest.Fake{Responses: map[int]forgetest.Response{
+				7: {PullRequest: forge.PullRequest{Title: "chore: clean up", URL: "https://example.invalid/pull/7"}},
+			}}
+			releases := map[string]release{}
+			if tc.versioning == "independent" {
+				results, err := computeReleases(t.Context(), dir, cfg, cfg.Resolve(), "owner", "repo", f, discardLogger())
+				if err != nil {
+					t.Fatalf("computeReleases() error = %v", err)
+				}
+				for _, r := range results {
+					releases[r.comp.Name] = r.rel
+				}
+			} else {
+				members, err := gatherFamily(t.Context(), dir, cfg, "owner", "repo", f, discardLogger())
+				if err != nil {
+					t.Fatalf("gatherFamily() error = %v", err)
+				}
+				releases, _ = familyReleases(cfg, members, discardLogger())
+			}
+
+			for name, version := range tc.versions {
+				rel := releases[name]
+				if rel.version.Version != version {
+					t.Errorf("%s version = %q, want %q", name, rel.version.Version, version)
+				}
+				var got []string
+				for _, e := range rel.entries {
+					for _, s := range e.SubEntries {
+						got = append(got, s.Description)
+					}
+				}
+				if !reflect.DeepEqual(got, want[name]) {
+					t.Errorf("%s children = %q, want %q", name, got, want[name])
+				}
+			}
+		})
+	}
+}
+
+// TestNestedChildrenStayPerComponentSinceAnEarlierPreRelease merges a second
+// pull request with one child in a and one in b after a pre-release of a. The
+// next service pack and the next release candidate of a list the child of a
+// alone.
+func TestNestedChildrenStayPerComponentSinceAnEarlierPreRelease(t *testing.T) {
+	cases := []struct {
+		name     string
+		strategy string
+		tag      string
+	}{
+		{name: "service pack", strategy: "\n    versioning-strategy: service-pack", tag: "a/v1.0.0-sp.1"},
+		{name: "release candidate", tag: "a/v1.0.1-rc.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newRepo(t)
+			writeConfig(t, dir, "changelog-source: nested\ncomponents:\n  a:\n    path: a"+tc.strategy+"\n  b:\n    path: b\n")
+			writeFiles(t, dir, "chore: scaffold", map[string]string{"a/README.md": "a\n", "b/README.md": "b\n"})
+			runGit(t, dir, "tag", "a/v1.0.0")
+			writeFiles(t, dir, "fix: reject an empty token", map[string]string{"a/token.go": "package a\n"})
+			runGit(t, dir, "tag", tc.tag)
+			runGit(t, dir, "checkout", "-q", "-b", "cleanup")
+			writeFiles(t, dir, "fix: close the response body", map[string]string{"a/api.go": "package a\n"})
+			writeFiles(t, dir, "fix: keep the session", map[string]string{"b/session.go": "package b\n"})
+			runGit(t, dir, "checkout", "-q", "main")
+			runGit(t, dir, "merge", "--no-ff", "-q", "-m", "Merge pull request #7 from owner/cleanup", "cleanup")
+
+			cfg := loadConfig(t, dir)
+			f := &forgetest.Fake{Responses: map[int]forgetest.Response{
+				7: {PullRequest: forge.PullRequest{Title: "chore: clean up", URL: "https://example.invalid/pull/7"}},
+			}}
+			comp := cfg.Resolve()[0]
+			results, err := computeReleases(t.Context(), dir, cfg, []config.ResolvedComponent{comp}, "owner", "repo", f, discardLogger())
+			if err != nil {
+				t.Fatalf("computeReleases() error = %v", err)
+			}
+			entries := results[0].rel.entries
+			if tc.strategy == "" {
+				_, entries, _, err = preReleaseEntries(t.Context(), f, dir, cfg, comp, []string{comp.TagPrefix}, "owner", "repo", results[0].rel, "rc", discardLogger())
+				if err != nil {
+					t.Fatalf("preReleaseEntries() error = %v", err)
+				}
+			}
+
+			var got []string
+			for _, e := range entries {
+				for _, s := range e.SubEntries {
+					got = append(got, s.Description)
+				}
+			}
+			if want := []string{"close the response body"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("children = %q, want %q", got, want)
+			}
+		})
+	}
+}

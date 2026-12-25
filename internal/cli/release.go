@@ -100,7 +100,7 @@ func computeReleaseWith(
 	}
 	logger.Debug("history entries", "component", comp.Name, "count", len(raw), "source", comp.ChangelogSource)
 
-	changes, entries, err := assembleEntries(ctx, attr.forge, attr.owner, attr.repoName, raw, cfg.FallbackType, comp.ChangelogSource, attr.subCommits)
+	changes, entries, err := assembleEntries(ctx, attr.forge, attr.owner, attr.repoName, raw, cfg.FallbackType, comp.ChangelogSource, attr.subCommitsFor(comp))
 	if err != nil {
 		return release{}, false, fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 	}
@@ -149,7 +149,7 @@ func servicePackRelease(
 	if err != nil {
 		return release{}, false, fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 	}
-	changes, entries, err := assembleEntries(ctx, attr.forge, attr.owner, attr.repoName, raw, cfg.FallbackType, comp.ChangelogSource, attr.subCommits)
+	changes, entries, err := assembleEntries(ctx, attr.forge, attr.owner, attr.repoName, raw, cfg.FallbackType, comp.ChangelogSource, attr.subCommitsFor(comp))
 	if err != nil {
 		return release{}, false, fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 	}
@@ -298,8 +298,8 @@ func processEntry(
 }
 
 // subCommitReader returns the sub commits of the merge commit sha, the
-// shape history.SubCommits returns. attribution.subCommits is one, reading
-// each merge once.
+// shape history.SubCommits returns. attribution.subCommitsFor returns one for
+// a component.
 type subCommitReader func(ctx context.Context, sha string) ([]history.Entry, error)
 
 // nestedSubEntries parses the sub commits of the merge commit sha, read

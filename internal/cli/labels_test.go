@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -150,5 +151,41 @@ func TestDoPRWrapsACreateLabelFailureNamingTheLabel(t *testing.T) {
 	err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, &stdout)
 	if err == nil || !strings.Contains(err.Error(), `create label "release: rc"`) || !strings.Contains(err.Error(), "403 Forbidden") {
 		t.Fatalf("doPR() error = %v, want it to name the label that failed to create", err)
+	}
+}
+
+func TestDoPRDryRunPrintsMissingLabelsAndCreatesNone(t *testing.T) {
+	dir, origin, cfg := newSingleComponentRepo(t)
+	f := newPRFake(origin)
+	f.RepoLabels = []string{"release: tagged", "release: beta", "release: rc"}
+
+	var stdout bytes.Buffer
+	if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), true, &stdout); err != nil {
+		t.Fatalf("doPR() error = %v", err)
+	}
+
+	if len(f.CreateLabelCalls) != 0 {
+		t.Fatalf("CreateLabelCalls = %+v, want none", f.CreateLabelCalls)
+	}
+	want := "would create label \"release: pending\"\nwould create label \"release: alpha\"\n" +
+		"would create chore(main): release v0.1.0\n"
+	if stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+}
+
+func TestDoPRDryRunFailsOnAMissingLabelWhenCreateMissingIsFalse(t *testing.T) {
+	dir, origin, cfg := newSingleComponentRepo(t)
+	cfg.Labels.CreateMissing = false
+	f := newPRFake(origin)
+	f.RepoLabels = []string{"release: tagged", "release: alpha", "release: beta", "release: rc"}
+
+	err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), true, io.Discard)
+
+	if err == nil || !strings.Contains(err.Error(), "release: pending") {
+		t.Fatalf("doPR() error = %v, want the missing label named", err)
+	}
+	if len(f.CreateLabelCalls) != 0 {
+		t.Fatalf("CreateLabelCalls = %+v, want none", f.CreateLabelCalls)
 	}
 }

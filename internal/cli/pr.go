@@ -73,13 +73,29 @@ func runPR(args []string, stdout, stderr io.Writer) int {
 	return finishWrite(stderr, components, out, doPR(ctx, dir, cfg, component, f, logger, dryRun, stdout))
 }
 
-// doPR creates or updates the release pull request for every component
-// component resolves to. The pending, tagged and extra labels and the base
-// branch are checked once, shared by every component: a label absent from
-// the repository is created, by default, before any component writes
-// anything; a failure there, creating a label or anything else, stops the
-// same way.
+// doPR is proposeReleases for pr and run. A checkout the base branch moved on
+// from is no failure for them: after two quick merges the job of the older
+// one gets there, and the job of the newer one writes the proposal. doPR
+// prints one line and succeeds, so run goes on to release.
 func doPR(ctx context.Context, dir string, cfg config.Config, component string, f forge.Forge, logger *slog.Logger, dryRun bool, stdout io.Writer) error {
+	err := proposeReleases(ctx, dir, cfg, component, f, logger, dryRun, stdout)
+	var stale *staleCheckoutError
+	if errors.As(err, &stale) {
+		fmt.Fprintln(stdout, stale)
+		return nil
+	}
+	return err
+}
+
+// proposeReleases creates or updates the release pull request for every
+// component component resolves to. The pending, tagged and extra labels
+// and the base branch are checked once, shared by every component: a label
+// absent from the repository is created, by default, before any component
+// writes anything; a failure there, creating a label or anything else,
+// stops the same way. A dry run creates no label and prints the ones it
+// would create. It returns a *staleCheckoutError where the base branch
+// moved on.
+func proposeReleases(ctx context.Context, dir string, cfg config.Config, component string, f forge.Forge, logger *slog.Logger, dryRun bool, stdout io.Writer) error {
 	warnIgnoredAuthor(cfg, logger)
 	owner, repoName, err := history.Remote(ctx, dir)
 	if err != nil {
@@ -100,13 +116,23 @@ func doPR(ctx context.Context, dir string, cfg config.Config, component string, 
 	// the same check doCheck runs: with "labels.create-missing" at its
 	// default true, a label absent from the repository is created here
 	// instead of stopping the run; "labels.create-missing: false" restores
-	// stopping with every missing label named.
-	missing, unauthorized, err := ensureLabels(ctx, f, owner, repoName, cfg)
+	// stopping with every missing label named. A dry run only reads them.
+	checkLabels := ensureLabels
+	if dryRun {
+		checkLabels = missingLabels
+	}
+	missing, unauthorized, err := checkLabels(ctx, f, owner, repoName, cfg)
 	if err != nil {
 		if unauthorized {
 			return fmt.Errorf("release-me: token rejected by the forge: %w", err)
 		}
 		return fmt.Errorf("release-me: check labels: %w", err)
+	}
+	if dryRun && cfg.Labels.CreateMissing {
+		for _, name := range missing {
+			fmt.Fprintf(stdout, "would create label %q\n", name)
+		}
+		missing = nil
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("release-me: label(s) do not exist on the repository: %s", strings.Join(missing, ", "))
@@ -305,6 +331,12 @@ func doPRComponent(
 	switch {
 	case existing != nil && !plan.changed && body == existing.Body && title == existing.Title:
 		if err := restorePendingLabel(ctx, f, owner, repoName, *existing, cfg.Labels.Pending, dryRun,
+			func() error {
+				if err := plan.checkBase(ctx, base); err != nil {
+					return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
+				}
+				return nil
+			},
 			func(line string) { printLine(stdout, comp.Name, multi, line) }); err != nil {
 			return err
 		}
@@ -319,6 +351,9 @@ func doPRComponent(
 		if dryRun {
 			printLine(stdout, comp.Name, multi, fmt.Sprintf("would update %s", title))
 			return nil
+		}
+		if err := plan.checkBase(ctx, base); err != nil {
+			return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 		}
 		updated, err := f.UpdatePullRequest(ctx, owner, repoName, existing.Number, title, body)
 		if err != nil {
@@ -341,7 +376,7 @@ func doPRComponent(
 			return nil
 		}
 
-		if err := plan.write(ctx, cfg, f, owner, repoName, existing, comp.Branch, date, releasepr.CommitMessage(title, cfg.Signoff), cfg.TitlePatterns(), logger); err != nil {
+		if err := plan.write(ctx, cfg, f, owner, repoName, base, existing, comp.Branch, date, releasepr.CommitMessage(title, cfg.Signoff), cfg.TitlePatterns(), logger); err != nil {
 			return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
 		}
 
@@ -543,6 +578,12 @@ func publishSharedPR(
 	switch {
 	case existing != nil && !plan.changed && body == existing.Body && title == existing.Title:
 		if err := restorePendingLabel(ctx, f, owner, repoName, *existing, cfg.Labels.Pending, dryRun,
+			func() error {
+				if err := plan.checkBase(ctx, base); err != nil {
+					return fmt.Errorf("release-me: %s: %w", who, err)
+				}
+				return nil
+			},
 			func(line string) { fmt.Fprintln(stdout, line) }); err != nil {
 			return err
 		}
@@ -554,6 +595,9 @@ func publishSharedPR(
 		if dryRun {
 			fmt.Fprintf(stdout, "would update %s\n", title)
 			return nil
+		}
+		if err := plan.checkBase(ctx, base); err != nil {
+			return fmt.Errorf("release-me: %s: %w", who, err)
 		}
 		updated, err := f.UpdatePullRequest(ctx, owner, repoName, existing.Number, title, body)
 		if err != nil {
@@ -576,7 +620,7 @@ func publishSharedPR(
 			return nil
 		}
 
-		if err := plan.write(ctx, cfg, f, owner, repoName, existing, branch, date, releasepr.CommitMessage(title, cfg.Signoff), cfg.SharedTitlePatterns(), logger); err != nil {
+		if err := plan.write(ctx, cfg, f, owner, repoName, base, existing, branch, date, releasepr.CommitMessage(title, cfg.Signoff), cfg.SharedTitlePatterns(), logger); err != nil {
 			return fmt.Errorf("release-me: %s: %w", who, err)
 		}
 
@@ -832,9 +876,11 @@ func resolveBaseBranch(ctx context.Context, f forge.Forge, dir, owner, repoName 
 // restorePendingLabel adds the pending labels back to an open release pull
 // request that is otherwise up to date and lost one, or a run that failed
 // after opening it never set it: without them release would not tag it after
-// the merge. print receives the line that says so.
+// the merge. check runs before the labels are written, and its error keeps
+// them unwritten. print receives the line that says so.
 func restorePendingLabel(
-	ctx context.Context, f forge.Forge, owner, repoName string, pr forge.PullRequest, pending []string, dryRun bool, print func(string),
+	ctx context.Context, f forge.Forge, owner, repoName string, pr forge.PullRequest, pending []string, dryRun bool,
+	check func() error, print func(string),
 ) error {
 	if tagrelease.HasAll(pr.Labels, pending) {
 		return nil
@@ -842,6 +888,9 @@ func restorePendingLabel(
 	if dryRun {
 		print(fmt.Sprintf("would add the missing pending label to pull request #%d", pr.Number))
 		return nil
+	}
+	if err := check(); err != nil {
+		return err
 	}
 	if err := ensurePendingLabel(ctx, f, owner, repoName, pr.Number, pr.Labels, pending); err != nil {
 		return err
@@ -918,16 +967,16 @@ func checkVersionOverride(
 	}
 }
 
-// overrideRecorder collects, for every open release pull request doPR
-// touches this run, whether a release-me-version override present on its
-// body actually won against the last released version: the one decision
-// applyVersionOverride already makes, silently, every run. A "release-as"
-// comment command wires one into ctx, through withOverrideRecorder, right
-// before calling doPR, so it can report accurately on the one pull
-// request it just wrote the override onto, instead of assuming the
-// override won whenever doPR itself returns no error. The ordinary "pr"
-// command's own run never wires one in, so recordOverrideOutcome is a
-// no-op and costs nothing there.
+// overrideRecorder collects, for every open release pull request
+// proposeReleases touches this run, whether a release-me-version override
+// present on its body actually won against the last released version: the
+// one decision applyVersionOverride already makes, silently, every run. A
+// "release-as" comment command wires one into ctx, through
+// withOverrideRecorder, right before calling proposeReleases, so it can
+// report accurately on the one pull request it just wrote the override
+// onto, instead of assuming the override won whenever proposeReleases
+// itself returns no error. The ordinary "pr" command's own run never wires
+// one in, so recordOverrideOutcome is a no-op and costs nothing there.
 type overrideRecorder struct {
 	results map[overrideKey]bool
 }
@@ -947,7 +996,7 @@ type overrideKey struct {
 type overrideRecorderKey struct{}
 
 // withOverrideRecorder returns ctx carrying rec, read back by every
-// recordOverrideOutcome call doPR's run makes.
+// recordOverrideOutcome call a run of proposeReleases makes.
 func withOverrideRecorder(ctx context.Context, rec *overrideRecorder) context.Context {
 	return context.WithValue(ctx, overrideRecorderKey{}, rec)
 }
@@ -1349,12 +1398,19 @@ func headingReadsBack(version, compareURL string) bool {
 // passed, since GitHub leaves a commit with a custom author or committer
 // unsigned.
 func (p *releasePlan) write(
-	ctx context.Context, cfg config.Config, f forge.Forge, owner, repoName string, existing *forge.PullRequest, branch string, date time.Time, commitMessage string,
+	ctx context.Context, cfg config.Config, f forge.Forge, owner, repoName, base string, existing *forge.PullRequest, branch string, date time.Time, commitMessage string,
 	patterns []releasepr.TitlePattern, logger *slog.Logger,
 ) error {
 	parent, err := gitOutput(ctx, p.tmp, "rev-parse", "HEAD")
 	if err != nil {
 		return fmt.Errorf("release-me: release branch %s: resolve parent commit: %w", branch, err)
+	}
+
+	// Checked before anything is created: GitLab's CommitBranch makes a
+	// scratch branch, and a release branch the newer job just pushed would
+	// read as someone's own work below.
+	if err := p.checkBase(ctx, base); err != nil {
+		return err
 	}
 
 	lease := ""
@@ -1420,6 +1476,11 @@ func (p *releasePlan) write(
 		}
 		return fmt.Errorf("release-me: commit release branch %s: %w", branch, err)
 	}
+	// Checked again right before the push: the base branch can move while
+	// the forge creates the commit.
+	if err := p.checkBase(ctx, base); err != nil {
+		return err
+	}
 	if err := publishReleaseCommit(ctx, p.tmp, branch, sha, lease); err != nil {
 		if existing != nil {
 			return fmt.Errorf("release-me: publish release branch %s for pull request #%d: %w", branch, existing.Number, err)
@@ -1427,6 +1488,39 @@ func (p *releasePlan) write(
 		return fmt.Errorf("release-me: publish release branch %s: %w", branch, err)
 	}
 	warnUnsigned(ctx, f, owner, repoName, branch, sha, logger)
+	return nil
+}
+
+// staleCheckoutError reports a checkout whose commit is no longer the tip of
+// base on the remote, so a proposal planned on it would replace a newer one.
+type staleCheckoutError struct {
+	base, planned, remote string
+}
+
+func (e *staleCheckoutError) Error() string {
+	return fmt.Sprintf("%s moved on: planned on commit %s, now at %s on the remote: "+
+		"release pull request not written, the job of the newer commit does the work", e.base, e.planned, e.remote)
+}
+
+// checkBase returns a *staleCheckoutError unless the commit p is planned on is
+// the tip of base on the remote. A tip that cannot be read and a base the
+// remote does not have are errors of their own.
+func (p *releasePlan) checkBase(ctx context.Context, base string) error {
+	planned, err := gitOutput(ctx, p.tmp, "rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("read the planned commit: %w", err)
+	}
+	heads, err := remoteBranches(ctx, p.tmp, base)
+	if err != nil {
+		return fmt.Errorf("read branch %s on the remote: %w", base, err)
+	}
+	remote, ok := heads[base]
+	if !ok {
+		return fmt.Errorf("branch %s does not exist on the remote", base)
+	}
+	if remote != planned {
+		return &staleCheckoutError{base: base, planned: planned, remote: remote}
+	}
 	return nil
 }
 

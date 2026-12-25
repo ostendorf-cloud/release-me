@@ -30,6 +30,16 @@ func TestRun(t *testing.T) {
 		{name: "rejects an unknown flag on run", args: []string{"run", "--nope"}, wantCode: 2, wantErr: "flag provided but not defined"},
 		{name: "rejects an unknown flag on check", args: []string{"check", "--nope"}, wantCode: 2, wantErr: "flag provided but not defined"},
 		{name: "rejects an unknown flag on comment", args: []string{"comment", "--nope"}, wantCode: 2, wantErr: "flag provided but not defined"},
+		{name: "rejects a leftover argument on run", args: []string{"run", "app", "--dry-run"}, wantCode: 2, wantErr: `unexpected argument "app"`},
+		{name: "rejects a leftover argument on pr", args: []string{"pr", "app"}, wantCode: 2, wantErr: `unexpected argument "app"`},
+		{name: "rejects a leftover argument on release", args: []string{"release", "app"}, wantCode: 2, wantErr: `unexpected argument "app"`},
+		{name: "rejects a leftover argument on next", args: []string{"next", "app"}, wantCode: 2, wantErr: `unexpected argument "app"`},
+		{name: "rejects a leftover argument on changelog", args: []string{"changelog", "app"}, wantCode: 2, wantErr: `unexpected argument "app"`},
+		{name: "rejects a leftover argument on check", args: []string{"check", "app"}, wantCode: 2, wantErr: `unexpected argument "app"`},
+		{name: "rejects a leftover argument on comment", args: []string{"comment", "--pr-number", "1", "x"}, wantCode: 2, wantErr: `unexpected argument "x"`},
+		{name: "rejects a leftover argument on migrate", args: []string{"migrate", "release-please", "x"}, wantCode: 2, wantErr: `unexpected argument "x"`},
+		{name: "rejects a leftover argument on version", args: []string{"version", "x"}, wantCode: 2, wantErr: `unexpected argument "x"`},
+		{name: "rejects a leftover argument on the version flag", args: []string{"--version", "x"}, wantCode: 2, wantErr: `unexpected argument "x"`},
 		{name: "rejects comment without a pr-number", args: []string{"comment", "--body", "hi"}, wantCode: 2, wantErr: "--pr-number is required"},
 	}
 	for _, tc := range cases {
