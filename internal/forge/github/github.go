@@ -188,7 +188,7 @@ func (f *Forge) CreateTag(ctx context.Context, owner, repo, tag, sha string) err
 	})
 	if err != nil {
 		if resp != nil && resp.StatusCode == http.StatusUnprocessableEntity {
-			return forge.ErrTagExists
+			return fmt.Errorf("github: create tag %s: %w: %w", tag, forge.ErrTagExists, err)
 		}
 		return fmt.Errorf("github: create tag %s: %w", tag, err)
 	}
@@ -205,6 +205,43 @@ func (f *Forge) TagExists(ctx context.Context, owner, repo, tag string) (bool, e
 		return false, fmt.Errorf("github: get tag %s: %w", tag, err)
 	}
 	return true, nil
+}
+
+// TagCommit implements forge.Forge. An annotated tag points at a tag object,
+// which may point at another one, so it is followed down to the commit.
+func (f *Forge) TagCommit(ctx context.Context, owner, repo, tag string) (string, error) {
+	ref, resp, err := f.client.Git.GetRef(ctx, owner, repo, "refs/tags/"+tag)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return "", forge.ErrTagNotFound
+		}
+		return "", fmt.Errorf("github: get tag %s: %w", tag, err)
+	}
+	object := ref.GetObject()
+	for object.GetType() == "tag" {
+		annotated, _, err := f.client.Git.GetTag(ctx, owner, repo, object.GetSHA())
+		if err != nil {
+			return "", fmt.Errorf("github: get annotated tag %s: %w", tag, err)
+		}
+		object = annotated.GetObject()
+	}
+	if object.GetType() != "commit" {
+		return "", fmt.Errorf("github: tag %s points at a %s, not at a commit", tag, object.GetType())
+	}
+	return object.GetSHA(), nil
+}
+
+// Tags implements forge.Forge. The matching refs call has no pages.
+func (f *Forge) Tags(ctx context.Context, owner, repo, prefix string) ([]string, error) {
+	refs, _, err := f.client.Git.ListMatchingRefs(ctx, owner, repo, "refs/tags/"+prefix)
+	if err != nil {
+		return nil, fmt.Errorf("github: list tags %s*: %w", prefix, err)
+	}
+	names := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		names = append(names, strings.TrimPrefix(ref.GetRef(), "refs/tags/"))
+	}
+	return names, nil
 }
 
 // MoveTag implements forge.Forge.

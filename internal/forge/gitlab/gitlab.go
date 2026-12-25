@@ -411,12 +411,26 @@ func (f *Forge) CreateTag(ctx context.Context, owner, repo, tag, sha string) err
 
 	resp, err := f.do(ctx, http.MethodPost, path, payload, nil)
 	if err != nil {
-		if resp != nil && (resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusConflict) {
-			return forge.ErrTagExists
+		if resp != nil && tagAlreadyExists(resp.StatusCode, err) {
+			return fmt.Errorf("gitlab: create tag %s: %w: %w", tag, forge.ErrTagExists, err)
 		}
 		return fmt.Errorf("gitlab: create tag %s: %w", tag, err)
 	}
 	return nil
+}
+
+// tagAlreadyExists reports whether a failed tag create means the tag is
+// there already. GitLab answers every failed create with 400, a duplicate
+// too, so there the message decides: an invalid ref is a 400 as well.
+func tagAlreadyExists(status int, err error) bool {
+	switch status {
+	case http.StatusMethodNotAllowed, http.StatusConflict:
+		return true
+	case http.StatusBadRequest:
+		return strings.Contains(err.Error(), "already exists")
+	default:
+		return false
+	}
 }
 
 // tagPath is the API path of one tag, its name escaped as one segment.
@@ -434,6 +448,55 @@ func (f *Forge) TagExists(ctx context.Context, owner, repo, tag string) (bool, e
 		return false, fmt.Errorf("gitlab: get tag %s: %w", tag, err)
 	}
 	return true, nil
+}
+
+// gitTag is the subset of the GitLab tag JSON release-me reads. Commit is
+// the tagged commit, of an annotated tag too.
+type gitTag struct {
+	Name   string `json:"name"`
+	Commit struct {
+		ID string `json:"id"`
+	} `json:"commit"`
+}
+
+// TagCommit implements forge.Forge.
+func (f *Forge) TagCommit(ctx context.Context, owner, repo, tag string) (string, error) {
+	var t gitTag
+	resp, err := f.do(ctx, http.MethodGet, tagPath(owner, repo, tag), nil, &t)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			return "", forge.ErrTagNotFound
+		}
+		return "", fmt.Errorf("gitlab: get tag %s: %w", tag, err)
+	}
+	if t.Commit.ID == "" {
+		return "", fmt.Errorf("gitlab: get tag %s: the response names no commit", tag)
+	}
+	return t.Commit.ID, nil
+}
+
+// Tags implements forge.Forge. GitLab's search ignores letter case, so the
+// names are filtered again.
+func (f *Forge) Tags(ctx context.Context, owner, repo, prefix string) ([]string, error) {
+	var names []string
+	page := "1"
+	for page != "" {
+		path := fmt.Sprintf("/projects/%s/repository/tags?search=%s&per_page=100&page=%s",
+			projectPath(owner, repo), url.QueryEscape("^"+prefix), page)
+
+		var tags []gitTag
+		resp, err := f.do(ctx, http.MethodGet, path, nil, &tags)
+		if err != nil {
+			return nil, fmt.Errorf("gitlab: list tags %s*: %w", prefix, err)
+		}
+		for _, t := range tags {
+			if strings.HasPrefix(t.Name, prefix) {
+				names = append(names, t.Name)
+			}
+		}
+		page = resp.Header.Get("X-Next-Page")
+	}
+	return names, nil
 }
 
 // MoveTag implements forge.Forge. GitLab has no call that moves a tag, so
