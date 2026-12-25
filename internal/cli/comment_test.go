@@ -510,3 +510,33 @@ func TestIsReleasePullRequest(t *testing.T) {
 		})
 	}
 }
+
+// TestDoCommentNamesTheNextRunWhenMainMovedPastTheCheckout covers a
+// comment job on an older commit: the override is saved, and the reply must
+// not say the title and changelog are updated.
+func TestDoCommentNamesTheNextRunWhenMainMovedPastTheCheckout(t *testing.T) {
+	dir, origin := newPRRepo(t)
+	commitEntry(t, dir, "feat: add the next command")
+	planned, _ := advanceMain(t, dir, "")
+	runGit(t, dir, "checkout", "-q", "--detach", planned)
+
+	f := newPRFake(origin)
+	pr := releasePR()
+	f.Responses = map[int]forgetest.Response{pr.Number: {PullRequest: pr}}
+	f.ListResponses = []forgetest.ListResponse{{Head: mainBranch, State: "open", PullRequests: []forge.PullRequest{
+		{Number: pr.Number, Title: pr.Title, Body: releasepr.SetVersionOverride(pr.Body, "2.0.0"), Labels: pr.Labels},
+	}}}
+	var stdout bytes.Buffer
+
+	flags := commentFlags{prNumber: pr.Number, association: "MEMBER", body: "@release-me release-as 2.0.0"}
+	if err := doComment(t.Context(), dir, config.Default(), f, discardLogger(), "owner", "repo", flags, &stdout); err != nil {
+		t.Fatalf("doComment() error = %v", err)
+	}
+
+	if len(f.UpdatedPullRequests) != 1 {
+		t.Fatalf("UpdatedPullRequests = %+v, want only the override write", f.UpdatedPullRequests)
+	}
+	if len(f.CreatedComments) != 1 || !strings.Contains(f.CreatedComments[0].Body, "next scheduled run") {
+		t.Fatalf("CreatedComments = %+v, want one naming the next run", f.CreatedComments)
+	}
+}

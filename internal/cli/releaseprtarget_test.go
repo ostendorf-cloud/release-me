@@ -282,6 +282,7 @@ func TestDoPRDryRunReportsASkippedPullRequest(t *testing.T) {
 
 func TestDoPRUpdatesAnOpenPullRequestOntoADefaultBranchNamedTrunk(t *testing.T) {
 	dir, origin, cfg := newSingleComponentRepo(t)
+	createTrunk(t, dir, origin)
 	f := newPRFake(origin)
 	f.DefaultBranchName = "trunk"
 	f.ListResponses = openOnMainBranch(forge.PullRequest{Number: 13, TargetBranch: "trunk"})

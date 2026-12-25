@@ -44,6 +44,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "version", "--version":
+		if !noArguments("version", args[1:], stderr) {
+			return 2
+		}
 		fmt.Fprintf(stdout, "release-me %s\n", Version)
 		return 0
 	case "next":

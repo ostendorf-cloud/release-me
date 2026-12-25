@@ -61,9 +61,10 @@ func runComment(args []string, stdout, stderr io.Writer) int {
 
 // doComment implements runComment against an already set up configuration
 // and forge, so tests exercise it with a fake forge instead of the
-// network. dir is the local git checkout doPR needs to recompute a release
-// pull request's title and changelog immediately after a "release-as"
-// command: it is unused by every other command and every rejection path.
+// network. dir is the local git checkout proposeReleases needs to recompute a
+// release pull request's title and changelog immediately after a
+// "release-as" command: it is unused by every other command and every
+// rejection path.
 func doComment(
 	ctx context.Context, dir string, cfg config.Config, f forge.Forge, logger *slog.Logger, owner, repoName string, flags commentFlags, stdout io.Writer,
 ) error {
@@ -122,19 +123,19 @@ func doComment(
 		// here on is best-effort. Recompute every configured component's
 		// release pull request now, the same logic and the same "pr" code
 		// path the next scheduled run would use, so this one does not have
-		// to wait for it. doPR itself returning no error only means the
+		// to wait for it. proposeReleases returning no error only means the
 		// recompute ran; it says nothing about whether applyVersionOverride
 		// actually let this exact version win against the last released
 		// one, so an overrideRecorder rides along on ctx to answer that
 		// specific question for this pull request.
 		rec := &overrideRecorder{}
-		recomputeErr := doPR(withOverrideRecorder(ctx, rec), dir, cfg, "", f, logger, false, stdout)
+		recomputeErr := proposeReleases(withOverrideRecorder(ctx, rec), dir, cfg, "", f, logger, false, stdout)
 		applied, known := rec.results[overrideKey{number: flags.prNumber, component: target}]
 
 		switch {
 		case recomputeErr != nil || !known:
-			// A failure here, or doPR never reporting back on this exact
-			// pull request at all, never undoes the write above and never
+			// A failure here, a checkout the base branch moved on from
+			// among them, or no report on this exact pull request at all, never undoes the write above and never
 			// fails the command: the next scheduled run still applies the
 			// override exactly as it always has, so the fallback this
 			// reply names is real, not a false promise.

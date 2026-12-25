@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -115,7 +116,17 @@ func newPRRepoWithoutIdentity(t *testing.T) (dir, origin string) {
 	if err := os.WriteFile(alternates, []byte(filepath.Join(dir, ".git", "objects")+"\n"), 0o644); err != nil {
 		t.Fatalf("write %s: %v", alternates, err)
 	}
+	if err := os.Symlink(filepath.Join(dir, ".git", "refs", "heads", "main"), filepath.Join(origin, "refs", "heads", "main")); err != nil {
+		t.Fatalf("link main of %s: %v", origin, err)
+	}
 	return dir, origin
+}
+
+// createTrunk creates the branch "trunk" in origin, the repository standing
+// in for the forge, at the HEAD of dir.
+func createTrunk(t *testing.T, dir, origin string) {
+	t.Helper()
+	runGit(t, dir, "--git-dir", origin, "update-ref", "refs/heads/trunk", gitOut(t, dir, "rev-parse", "HEAD"))
 }
 
 // commitWithIdentity creates an empty commit with subject in dir, with an
@@ -1146,10 +1157,11 @@ func TestDoPRRendersAnExplicitLineWhenEveryEntryIsHidden(t *testing.T) {
 }
 
 func TestDoPRUsesTheForgesDefaultBranchAsBase(t *testing.T) {
-	dir, _ := newPRRepo(t)
+	dir, origin := newPRRepo(t)
 	commitEntry(t, dir, "feat: add the next command")
+	createTrunk(t, dir, origin)
 
-	f := newPRFake(gitOut(t, dir, "remote", "get-url", "--push", "origin"))
+	f := newPRFake(origin)
 	f.DefaultBranchName = "trunk"
 	var stdout bytes.Buffer
 
@@ -1162,11 +1174,12 @@ func TestDoPRUsesTheForgesDefaultBranchAsBase(t *testing.T) {
 }
 
 func TestDoPRFallsBackToOriginHEADWhenTheForgeDefaultBranchFails(t *testing.T) {
-	dir, _ := newPRRepo(t)
+	dir, origin := newPRRepo(t)
 	commitEntry(t, dir, "feat: add the next command")
+	createTrunk(t, dir, origin)
 	runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 
-	f := newPRFake(gitOut(t, dir, "remote", "get-url", "--push", "origin"))
+	f := newPRFake(origin)
 	f.DefaultBranchErr = errors.New("boom")
 	var stdout bytes.Buffer
 
@@ -1593,4 +1606,180 @@ func equalStrings(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+// openAfterCreate makes f list the release pull request it created as open,
+// carrying body, at the current tip of the release branch in origin.
+func openAfterCreate(t *testing.T, f *forgetest.Fake, origin, body string) {
+	t.Helper()
+	f.ListResponses = []forgetest.ListResponse{{Head: mainBranch, State: "open", PullRequests: []forge.PullRequest{{
+		Number: 1, Title: f.CreatedPullRequests[0].Title, Body: body, Labels: []string{"release: pending"},
+		HeadSHA: bareBranchSHA(t, origin),
+	}}}}
+}
+
+// advanceMain commits one more feature of the component at path to main and
+// returns the commits before and after it.
+func advanceMain(t *testing.T, dir, path string) (before, after string) {
+	t.Helper()
+	before = gitOut(t, dir, "rev-parse", "HEAD")
+	writeFiles(t, dir, "feat: retain refreshed sessions", map[string]string{filepath.Join(path, "session.go"): "package session\n"})
+	return before, gitOut(t, dir, "rev-parse", "HEAD")
+}
+
+// TestDoPRLeavesTheProposalOfANewerCommitAlone runs pr on a checkout that
+// main moved past, the job of the older of two merges.
+func TestDoPRLeavesTheProposalOfANewerCommitAlone(t *testing.T) {
+	for _, family := range prFamilies {
+		for _, bodyOnly := range []bool{false, true} {
+			name := family.name + "/push"
+			if bodyOnly {
+				name = family.name + "/body only"
+			}
+			t.Run(name, func(t *testing.T) {
+				dir, origin, cfg := family.repo(t)
+				path := cfg.Resolve()[0].Path
+				var planned, remote string
+				if !bodyOnly {
+					planned, remote = advanceMain(t, dir, path)
+				}
+				f := newPRFake(origin)
+				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, io.Discard); err != nil {
+					t.Fatalf("doPR() first run error = %v", err)
+				}
+				body := f.CreatedPullRequests[0].Body
+				if bodyOnly {
+					body += "\nedited by hand\n"
+					planned, remote = advanceMain(t, dir, path)
+				}
+				openAfterCreate(t, f, origin, body)
+				runGit(t, dir, "checkout", "-q", "--detach", planned)
+				branch := bareBranchSHA(t, origin)
+				commits := len(f.CommitBranchCalls)
+
+				var stdout bytes.Buffer
+				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, &stdout); err != nil {
+					t.Fatalf("doPR() on the older commit error = %v, want none", err)
+				}
+
+				want := "main moved on: planned on commit " + planned + ", now at " + remote +
+					" on the remote: release pull request not written, the job of the newer commit does the work\n"
+				// A shared run names a component without a change first.
+				if !strings.HasSuffix(stdout.String(), want) || strings.Count(stdout.String(), "moved on") != 1 {
+					t.Fatalf("stdout = %q, want it to end with %q", stdout.String(), want)
+				}
+				if got := bareBranchSHA(t, origin); got != branch {
+					t.Fatalf("release branch moved from %s to %s", branch, got)
+				}
+				if len(f.CommitBranchCalls) != commits || len(f.UpdatedPullRequests) != 0 || len(f.CreatedPullRequests) != 1 {
+					t.Fatalf("commits = %+v, updated = %+v, want nothing written", f.CommitBranchCalls[commits:], f.UpdatedPullRequests)
+				}
+			})
+		}
+	}
+}
+
+// movingForge advances main while the release commit is being created.
+type movingForge struct {
+	*forgetest.Fake
+	move func()
+}
+
+func (m movingForge) CommitBranch(ctx context.Context, owner, repo string, c forge.BranchCommit) (string, error) {
+	m.move()
+	return m.Fake.CommitBranch(ctx, owner, repo, c)
+}
+
+func TestDoPRPublishesNothingWhenMainMovesWhileTheCommitIsCreated(t *testing.T) {
+	dir, origin, cfg := newSingleComponentRepo(t)
+	planned := gitOut(t, dir, "rev-parse", "HEAD")
+	f := newPRFake(origin)
+	moving := movingForge{Fake: f, move: func() {
+		commitEntry(t, dir, "fix: retain refreshed sessions")
+	}}
+
+	var stdout bytes.Buffer
+	if err := doPR(t.Context(), dir, cfg, "", moving, discardLogger(), false, &stdout); err != nil {
+		t.Fatalf("doPR() error = %v, want none", err)
+	}
+
+	if !strings.Contains(stdout.String(), "planned on commit "+planned) {
+		t.Fatalf("stdout = %q, want the planned commit %s named", stdout.String(), planned)
+	}
+	if bareRefExists(t, origin, "refs/heads/"+mainBranch) || len(f.CreatedPullRequests) != 0 {
+		t.Fatalf("created = %+v, want no branch and no pull request", f.CreatedPullRequests)
+	}
+}
+
+func TestDoPRFailsWhenTheBaseBranchIsNotOnTheRemote(t *testing.T) {
+	dir, origin, cfg := newSingleComponentRepo(t)
+	if err := os.Remove(filepath.Join(origin, "refs", "heads", "main")); err != nil {
+		t.Fatalf("remove main of %s: %v", origin, err)
+	}
+	f := newPRFake(origin)
+
+	err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, io.Discard)
+
+	if err == nil || !strings.Contains(err.Error(), "branch main does not exist on the remote") {
+		t.Fatalf("doPR() error = %v, want the missing base branch named", err)
+	}
+	if bareRefExists(t, origin, "refs/heads/"+mainBranch) || len(f.CreatedPullRequests) != 0 {
+		t.Fatalf("created = %+v, want no branch and no pull request", f.CreatedPullRequests)
+	}
+}
+
+func TestDoPRPreviewsOnACheckoutMainMovedPast(t *testing.T) {
+	dir, origin, cfg := newSingleComponentRepo(t)
+	planned, _ := advanceMain(t, dir, "")
+	runGit(t, dir, "checkout", "-q", "--detach", planned)
+
+	var stdout bytes.Buffer
+	if err := doPR(t.Context(), dir, cfg, "", newPRFake(origin), discardLogger(), true, &stdout); err != nil {
+		t.Fatalf("doPR() error = %v", err)
+	}
+
+	if want := "would create chore(main): release v0.1.0\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+}
+
+// TestDoRunPublishesAMergedReleaseAfterAFurtherCommitLanded runs on the
+// merge of api's release pull request while main already moved on: web's
+// proposal is left to the newer job, api's release is still published.
+func TestDoRunPublishesAMergedReleaseAfterAFurtherCommitLanded(t *testing.T) {
+	dir, origin := newPRRepo(t)
+	writeConfig(t, dir, "components:\n  api:\n    path: api\n  web:\n    path: web\n")
+	writeFiles(t, dir, "chore: scaffold packages", map[string]string{"api/README.md": "api\n", "web/README.md": "web\n"})
+	runGit(t, dir, "tag", "api/v1.0.0")
+	runGit(t, dir, "tag", "web/v1.0.0")
+	writeFiles(t, dir, "feat: export reports", map[string]string{"web/export.ts": "export {}\n"})
+	writeFiles(t, dir, "chore(api): release v1.1.0", map[string]string{"api/CHANGELOG.md": "# Changelog\n"})
+	released := gitOut(t, dir, "rev-parse", "HEAD")
+	commitEntry(t, dir, "fix: retain refreshed sessions")
+	runGit(t, dir, "checkout", "-q", "--detach", released)
+
+	f := newPRFake(origin)
+	f.ListResponses = []forgetest.ListResponse{{Head: "release-me/api", State: "closed", PullRequests: []forge.PullRequest{{
+		Number: 9, Title: "chore(api): release v1.1.0", Merged: true, HeadSHA: released, Labels: []string{"release: pending"},
+	}}}}
+	f.MergeCommits = map[int]string{9: released}
+	f.PRLabels = map[int][]string{9: {"release: pending"}}
+
+	var stdout bytes.Buffer
+	if err := doRun(t.Context(), dir, loadConfig(t, dir), "", f, discardLogger(), false, &stdout); err != nil {
+		t.Fatalf("doRun() error = %v", err)
+	}
+
+	if !strings.Contains(stdout.String(), "main moved on: planned on commit "+released) {
+		t.Fatalf("stdout = %q, want web's proposal left to the newer job", stdout.String())
+	}
+	if len(f.CreatedPullRequests) != 0 {
+		t.Fatalf("CreatedPullRequests = %+v, want none", f.CreatedPullRequests)
+	}
+	if got, want := createdTagNames(f), []string{"api/v1.1.0"}; !equalStrings(got, want) {
+		t.Fatalf("tags = %v, want %v", got, want)
+	}
+	if len(f.CreatedReleases) != 1 {
+		t.Fatalf("CreatedReleases = %+v, want one", f.CreatedReleases)
+	}
 }
