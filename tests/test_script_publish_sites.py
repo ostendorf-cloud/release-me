@@ -115,6 +115,10 @@ AMD64_DIGEST = "sha256:" + "1" * 64
 ARM64_DIGEST = "sha256:" + "2" * 64
 ATTEST_AMD64 = "sha256:" + "3" * 64
 ATTEST_ARM64 = "sha256:" + "4" * 64
+CHART_NOT_FOUND = (
+    'Error: failed to perform "FetchReference" on source: '
+    "ghcr.io/owner/charts/release-me:1.2.3: not found"
+)
 PUBLISH_ENV = {"GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW": "publish"}
 
 
@@ -234,6 +238,54 @@ class Build(unittest.TestCase):
         )
 
 
+# Lookups that succeed without exactly one digest.
+UNCLEAR = {
+    "nothing": "",
+    "no digest": "WARNING: no digest here\n",
+    "two digests": f"{DIGEST}\n{DIGEST}\n",
+    "a digest that is too short": DIGEST[:-1] + "\n",
+    "a digest that is too long": DIGEST + "a\n",
+}
+
+
+class Lookup(unittest.TestCase):
+    def test_only_the_answer_of_the_registry_counts_as_absent(self) -> None:
+        for output in (
+            "ERROR: ghcr.io/owner/release-me-docs:1.2.3: not found",
+            "ERROR: ghcr.io/owner/release-me:1.2.3-rc.1: not found",
+            "ERROR: ghcr.io/owner/release-me:latest: not found",
+            CHART_NOT_FOUND,
+            "gh: Package not found. (HTTP 404)",
+            "MANIFEST_UNKNOWN: manifest unknown",
+            "name unknown",
+        ):
+            with self.subTest(output=output), self.assertRaises(release.Missing):
+                release.lookup(Recorder(fail={"x": output}), ["x"])
+
+    def test_any_other_error_stops_the_run(self) -> None:
+        for output in (
+            "connection refused",
+            "sh: docker: not found",
+            'exec: "docker-credential-x": executable file not found in $PATH',
+            "ERROR: ghcr.io/owner/release-me:1.2.404: connection reset by peer",
+            f"ERROR: ghcr.io/owner/release-me@{DIGEST}: not found",
+        ):
+            with (
+                self.subTest(output=output),
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                release.lookup(Recorder(fail={"x": output}), ["x"])
+
+    def test_a_lookup_without_exactly_one_digest_is_an_error(self) -> None:
+        for case, output in UNCLEAR.items():
+            run = Recorder(answers={"docker buildx imagetools inspect": output})
+            with (
+                self.subTest(case=case),
+                self.assertRaisesRegex(ValueError, "exactly one digest"),
+            ):
+                release.published_digest(run, "Owner", "release-me-docs", "1.2.3")
+
+
 class Publish(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = Path(tempfile.mkdtemp()) / "digests"
@@ -284,6 +336,16 @@ class Publish(unittest.TestCase):
         self.platform(run)
         self.assertEqual(run.started("docker buildx build"), [])
         self.assertEqual((self.directory / "landing-arm64").read_text(), "")
+
+    def test_an_unclear_lookup_of_the_version_builds_and_tags_nothing(self) -> None:
+        self.write_digests()
+        for step in (self.platform, self.manifest):
+            for case, output in UNCLEAR.items():
+                run = Recorder(answers={"docker buildx imagetools inspect": output})
+                with self.subTest(step=step.__name__, case=case):
+                    with self.assertRaisesRegex(ValueError, "exactly one digest"):
+                        step(run)
+                    self.assertEqual(len(run.commands), 1)
 
     def test_the_manifest_joins_both_digests_and_signs_the_index(self) -> None:
         self.write_digests()
@@ -728,6 +790,23 @@ class ProgramImage(unittest.TestCase):
                 self.assertEqual("create latest" in run.steps(), moves)
                 self.assertEqual(run.tags.get("latest"), DIGEST if moves else latest)
 
+    def test_an_unclear_lookup_of_latest_does_not_move_it(self) -> None:
+        for case, output in UNCLEAR.items():
+            run = Registry(tags={"1.2.3": DIGEST, "latest": output}, signed=True)
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(ValueError, "exactly one digest"):
+                    self.manifest(run)
+                self.assertNotIn("create latest", run.steps())
+
+    def test_an_unclear_lookup_of_latest_after_the_create_fails(self) -> None:
+        for case, output in UNCLEAR.items():
+            run = Registry(latest_after_create=output)
+            with (
+                self.subTest(case=case),
+                self.assertRaisesRegex(ValueError, "exactly one digest"),
+            ):
+                self.manifest(run)
+
     def test_latest_with_another_digest_after_the_create_fails(self) -> None:
         run = Registry(latest_after_create=OLD_DIGEST)
         with self.assertRaisesRegex(ValueError, "release-me:latest has the digest"):
@@ -907,7 +986,7 @@ class Chart(unittest.TestCase):
 
     def test_a_new_chart_is_pushed_and_signed(self) -> None:
         run = Recorder(
-            fail={"helm pull": "not found", "cosign verify": "no signatures found"},
+            fail={"helm pull": CHART_NOT_FOUND, "cosign verify": "no signatures found"},
             answers={"helm push": f"Digest: {DIGEST}"},
         )
         release.release_chart(
@@ -923,7 +1002,7 @@ class Chart(unittest.TestCase):
         run = FailingPushes(
             1,
             {"helm push": f"Digest: {DIGEST}"},
-            {"helm pull": "not found", "cosign verify": "no signatures found"},
+            {"helm pull": CHART_NOT_FOUND, "cosign verify": "no signatures found"},
         )
         sleeps: list[float] = []
         release.release_chart(
@@ -940,7 +1019,7 @@ class Chart(unittest.TestCase):
         self.assertEqual(len(run.started("cosign sign")), 1)
 
     def test_a_push_that_is_refused_every_time_fails_the_run(self) -> None:
-        run = FailingPushes(99, {}, {"helm pull": "not found"})
+        run = FailingPushes(99, {}, {"helm pull": CHART_NOT_FOUND})
         with self.assertRaises(subprocess.CalledProcessError):
             release.release_chart(
                 run,

@@ -80,10 +80,14 @@ SBOM_SCANNER = (
 )
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
-DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}\b")
 # What a registry or a tool says about something that is not there. Any other error stops the run.
+# buildx and helm print the reference with its tag before "not found", gh prints "HTTP 404". A bare
+# "not found" or 404 is not enough: a missing program or the tag 1.2.404 would match.
 NOT_FOUND = re.compile(
-    r"not found|manifest unknown|name unknown|no such manifest|\b404\b", re.IGNORECASE
+    rf"{re.escape(REGISTRY)}/[\w./-]+:[\w.-]+: not found"
+    r"|manifest unknown|name unknown|no such manifest|\bHTTP 404\b",
+    re.IGNORECASE,
 )
 # ghcr answers like this for a package that does not exist yet, and for one it refuses.
 DENIED = re.compile(r"\bdenied\b|\bunauthorized\b|\b40[13]\b", re.IGNORECASE)
@@ -252,7 +256,11 @@ def lookup(
 
 
 def published_digest(run: Runner, owner: str, image: str, version: str) -> str | None:
-    """The digest of an image version that is already in the registry, or None."""
+    """The digest of an image version that is already in the registry.
+
+    None only when the registry says that the version is not there. A lookup that succeeds without
+    exactly one digest raises ValueError.
+    """
     reference = registry_path(owner, image)
     command = ["docker", "buildx", "imagetools", "inspect", f"{reference}:{version}"]
     try:
@@ -264,7 +272,11 @@ def published_digest(run: Runner, owner: str, image: str, version: str) -> str |
     except Missing:
         return None
     found = DIGEST_PATTERN.findall(output)
-    return found[0] if found else None
+    if len(found) != 1:
+        raise ValueError(
+            f"the lookup of {reference}:{version} did not print exactly one digest"
+        )
+    return found[0]
 
 
 def is_signed(run: Runner, target: str, repository: str, tag: str) -> bool:
