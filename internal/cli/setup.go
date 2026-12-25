@@ -29,7 +29,7 @@ import (
 // parses, to guess the forge when release-me.yaml names none.
 var (
 	sshRemoteHost = regexp.MustCompile(`^git@([^:]+):`)
-	urlRemoteHost = regexp.MustCompile(`^(?:https?|ssh)://(?:[^@/]+@)?([^/]+)/`)
+	urlRemoteHost = regexp.MustCompile(`^(?:https?|ssh)://(?:[^/]+@)?([^/]+)/`)
 )
 
 // setup resolves the repository root, loads release-me.yaml from it and
