@@ -134,11 +134,11 @@ func doComment(
 
 		switch {
 		case recomputeErr != nil || !known:
-			// A failure here, a checkout the base branch moved on from
-			// among them, or no report on this exact pull request at all, never undoes the write above and never
-			// fails the command: the next scheduled run still applies the
-			// override exactly as it always has, so the fallback this
-			// reply names is real, not a false promise.
+			// The recompute failed, which includes a checkout that the
+			// base branch moved on from, or it reported nothing on this
+			// pull request. Neither undoes the write above or fails the
+			// command: the next scheduled run still applies the override,
+			// so the fallback this reply names is real.
 			if recomputeErr != nil {
 				logger.Error("release-as: could not recompute the title and changelog immediately, "+
 					"falling back to the next scheduled run", "pr", flags.prNumber, "error", recomputeErr)
