@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/config"
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 	"github.com/ostendorf-cloud/release-me/internal/forge/forgetest"
+	"github.com/ostendorf-cloud/release-me/internal/releasepr"
 )
 
 func TestRunRetriesAnUnpublishedDeferredTagWithoutAnotherReleasePR(t *testing.T) {
@@ -276,6 +278,47 @@ func TestReleaseDeferralOnlyChecksTheNewestMergedTaggedPullRequest(t *testing.T)
 			}
 			if !reflect.DeepEqual(f.tags, []string{"v1.1.0"}) || len(f.drafts) != 0 {
 				t.Fatalf("remote lookups: tags = %q, drafts = %q; want only newest merged tag", f.tags, f.drafts)
+			}
+		})
+	}
+}
+
+func TestDeferredDraftBehindACustomTitleIsFound(t *testing.T) {
+	const components = "components:\n  api:\n    path: api\n"
+	recorded, err := releasepr.NewTitlePattern("build(${component}): ship ${version}", releasepr.TitlePerComponent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, config, title, body, tag string }{
+		{
+			name: "single", config: "release-pull-request-title: \"build(${component}): ship ${version}\"\n",
+			title: "build(main): ship 1.1.0", tag: "v1.1.0",
+		},
+		{
+			name:   "shared",
+			config: "release-pull-request: shared\nrelease-pull-request-shared-title: \"build: ship ${releases}\"\n" + components,
+			title:  "build: ship api v1.1.0", tag: "api/v1.1.0",
+		},
+		{
+			name:   "locked",
+			config: "versioning: locked\nrelease-pull-request-shared-title: \"build: ship ${version} of ${components}\"\n" + components,
+			title:  "build: ship 1.1.0 of api", tag: "api/v1.1.0",
+		},
+		{
+			name: "pattern recorded only in the body", title: "build(main): ship 1.1.0",
+			body: releasepr.TitlePatternMarker(recorded, releasepr.TitlePerComponent), tag: "v1.1.0",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, "force-tag-creation: false\n"+tc.config)
+			f := newFake()
+			f.ReleaseDrafts = map[string]bool{tc.tag: true}
+
+			got, err := unpublishedDeferredRelease(t.Context(), f, "owner", "repo", loadConfig(t, dir),
+				forge.PullRequest{Number: 9, Title: tc.title, Body: tc.body})
+			if err != nil || !strings.Contains(got, "waiting for unpublished release") {
+				t.Fatalf("deferral = %q, %v; want the draft found", got, err)
 			}
 		})
 	}

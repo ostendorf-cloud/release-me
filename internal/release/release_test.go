@@ -145,6 +145,7 @@ func TestRunStillReleasesAndSwapsTheLabelWhenTheTagAlreadyExists(t *testing.T) {
 		},
 		MergeCommits: map[int]string{9: "deadbeef"},
 		ExistingTags: map[string]bool{"v0.2.0": true},
+		TagSHAs:      map[string]string{"v0.2.0": "deadbeef"},
 		PRLabels:     map[int][]string{9: {"release: pending"}},
 	}
 
@@ -174,6 +175,7 @@ func TestRunToleratesAReleaseThatAlreadyExistsTooWhenTheTagDoes(t *testing.T) {
 		},
 		MergeCommits:     map[int]string{9: "deadbeef"},
 		ExistingTags:     map[string]bool{"v0.2.0": true},
+		TagSHAs:          map[string]string{"v0.2.0": "deadbeef"},
 		ExistingReleases: map[string]bool{"v0.2.0": true},
 		PRLabels:         map[int][]string{9: {"release: pending"}},
 	}

@@ -84,6 +84,7 @@ func TestDoReleaseStillFinishesAnAlreadyTaggedPullRequest(t *testing.T) {
 		},
 		MergeCommits: map[int]string{9: "deadbeef"},
 		ExistingTags: map[string]bool{"v0.1.0": true},
+		TagSHAs:      map[string]string{"v0.1.0": "deadbeef"},
 		PRLabels:     map[int][]string{9: {"release: pending"}},
 	}
 	var stdout bytes.Buffer
