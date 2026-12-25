@@ -228,8 +228,7 @@ type ChangelogStyle struct {
 	IssueReferences bool
 	// Host is "changelog-host", "" by default: the web address every
 	// changelog link points at instead of the forge's own, such as a
-	// GitHub Enterprise Server's "https://github.example.com". No
-	// trailing slash.
+	// mirror's "https://code.example.com". No trailing slash.
 	Host string
 	// DateFormat is "changelog-date-format", "" by default for
 	// "%Y-%m-%d": the strftime expression a version heading's date

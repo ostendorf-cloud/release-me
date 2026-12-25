@@ -124,8 +124,8 @@ tasks:
     desc: >-
       Join the digests of the image of the program in dist/digests into one index, tag it with the
       version, check it, sign it and move latest for the newest stable release. A published version
-      is only checked and signed. Runs only in the workflow publish. Needs RELEASE_TAG and
-      REPO_OWNER
+      without a signature is signed only when it is what these digests give. Runs only in the
+      workflow publish. Needs RELEASE_TAG and REPO_OWNER
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
@@ -158,8 +158,9 @@ tasks:
   release:site-image-manifest:
     desc: >-
       Join the digests of a site image (docs or landing) in dist/digests into one index, tag it
-      with the version, check it and sign it. Runs only in the workflow publish. Needs RELEASE_TAG
-      and REPO_OWNER
+      with the version, check it and sign it. A published version without a signature is signed
+      only when it is what these digests give. Runs only in the workflow publish. Needs
+      RELEASE_TAG and REPO_OWNER
     vars:
       NAME: '{{.NAME | default "landing"}}'
     env:
@@ -168,7 +169,10 @@ tasks:
       - python scripts/publish_sites.py image-manifest {{.NAME}}
 
   release:chart:
-    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER
+    desc: >-
+      Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. A published
+      version without a signature is signed only when it is this package apart from the file
+      times. Needs RELEASE_TAG and REPO_OWNER
     vars:
       PUBLISH: '{{.PUBLISH | default "false"}}'
     env:

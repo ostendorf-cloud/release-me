@@ -68,7 +68,7 @@ jobs:
           name: image-digests-${{ matrix.arch }}
           path: dist/digests/release-me-${{ matrix.arch }}
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30
           overwrite: true
 
   image-merge:
@@ -76,8 +76,10 @@ jobs:
     runs-on: ubuntu-latest
     # Metadata only: download the digests, assemble and push one
     # manifest list, check, sign and verify it. No build. A version that
-    # is already in the registry is not tagged again, only checked and
-    # signed. latest moves only for the newest stable release.
+    # is already in the registry is not tagged again: it is checked.
+    # Without a signature of this release it is signed only when it is
+    # what the digests of this run give, otherwise the job stops. latest
+    # moves only for the newest stable release.
     timeout-minutes: 10
     permissions:
       contents: read
@@ -136,7 +138,8 @@ jobs:
   # the same time, on the native runner of that platform, and pushed by digest only. One manifest
   # job per image then joins the two digests into one index, tags it with the version, checks
   # that both platforms and their attestations are in it and signs it by digest. A version that
-  # is already in the registry is never built again, only checked and signed.
+  # is already in the registry is never built again. Without a signature of this release it is
+  # signed only when it is what the digests of this run give, otherwise the job stops.
   site-image-platform:
     name: site-image (${{ matrix.name }}, ${{ matrix.arch }})
     needs: preflight
@@ -188,7 +191,8 @@ jobs:
           name: site-digest-${{ matrix.name }}-${{ matrix.arch }}
           path: dist/digests/${{ matrix.name }}-${{ matrix.arch }}
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30
+          overwrite: true
 
   site-image-manifest:
     name: site-image-manifest (${{ matrix.name }})
@@ -248,7 +252,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         with:
           install_args: python task helm cosign
-      # Helm and cosign read the login this step writes.
+      # Helm, buildx and cosign read the login this step writes.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ghcr.io

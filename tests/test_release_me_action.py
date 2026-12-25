@@ -349,6 +349,12 @@ class DownloadTest(TempDirCase):
             sleep=recorded.append,
         )
 
+    def test_no_token_sends_no_authorization_header(self) -> None:
+        server = self.serve()
+        base = f"http://127.0.0.1:{server.server_address[1]}/x"
+        action.download("0.1.1", "linux", "amd64", "", str(self.work), base=base)
+        self.assertEqual({header for _, header in Handler.seen}, {None})
+
     def test_http_error_fails_with_the_status_and_writes_nothing(self) -> None:
         server = self.serve()
         base = f"http://127.0.0.1:{server.server_address[1]}/missing"
@@ -412,6 +418,48 @@ class DownloadTest(TempDirCase):
         ]
         self.assertEqual(handlers[0].proxies["https"], "http://proxy.example:3128")
         self.assertEqual(handlers[0].proxies["http"], "http://proxy.example:3128")
+
+
+class DownloadTokenTest(TempDirCase):
+    """The download goes to github.com, the workflow's token belongs to the runner's server."""
+
+    def token_sent(self, **env: str) -> str:
+        environment = {
+            "VERSION": "0.1.1",
+            "OS": "linux",
+            "ARCH": "amd64",
+            "RUNNER_TEMP": str(self.work),
+            "DOWNLOAD_TOKEN": "",
+            "WORKFLOW_TOKEN": "workflow",
+            **env,
+        }
+        with mock.patch.object(action, "download") as download:
+            self.assertEqual(action.main(["download"], environment), 0)
+        return download.call_args.args[3]
+
+    def test_an_enterprise_server_gets_no_token_sent_to_github(self) -> None:
+        for server in ("https://ghe.example.com", "https://octo.ghe.com", ""):
+            with self.subTest(server=server):
+                self.assertEqual(self.token_sent(GITHUB_SERVER_URL=server), "")
+
+    def test_on_github_com_the_workflow_token_is_sent(self) -> None:
+        self.assertEqual(
+            self.token_sent(GITHUB_SERVER_URL="https://github.com"), "workflow"
+        )
+
+    def test_an_explicit_download_token_is_always_sent(self) -> None:
+        for server in ("https://github.com", "https://ghe.example.com"):
+            with self.subTest(server=server):
+                self.assertEqual(
+                    self.token_sent(
+                        GITHUB_SERVER_URL=server, DOWNLOAD_TOKEN="explicit"
+                    ),
+                    "explicit",
+                )
+
+    def test_the_action_has_no_fallback_to_the_workflow_token(self) -> None:
+        action_yaml = Path(__file__).resolve().parent.parent / "action" / "action.yaml"
+        self.assertNotIn("|| github.token", action_yaml.read_text(encoding="utf-8"))
 
 
 FAKE_CURRENT = f"""#!/usr/bin/env python3

@@ -116,6 +116,34 @@ func TestForgeTokenEnv(t *testing.T) {
 	}
 }
 
+func TestResolveForgeNameReasonNeverQuotesACredential(t *testing.T) {
+	t.Parallel()
+	const secret = "placeholder-placeholder"
+	cases := []struct {
+		name      string
+		remoteURL string
+	}{
+		{name: "a mail address as user name", remoteURL: "https://me@mail.com:" + secret + "@git.example.com/group/project.git"},
+		{name: "a password with an invalid character", remoteURL: "https://me@mail.com:" + secret + "^x@git.example.com/group/project.git"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			runGit(t, dir, "init", "-q", "-b", "main")
+			runGit(t, dir, "remote", "add", "origin", tc.remoteURL)
+
+			_, reason, err := resolveForgeName(t.Context(), dir, "")
+			if err != nil {
+				t.Fatalf("resolveForgeName() error = %v", err)
+			}
+			if strings.Contains(reason, secret) || !strings.Contains(reason, `"git.example.com"`) {
+				t.Fatalf("resolveForgeName() reason = %q, want the host and no credential", reason)
+			}
+		})
+	}
+}
+
 func TestResolveBaseURL(t *testing.T) {
 	t.Parallel()
 	const secret = "placeholder-placeholder"
@@ -184,13 +212,83 @@ func TestResolveBaseURL(t *testing.T) {
 			ciServer:   "https://git.example.com",
 			want:       "",
 		},
+		{
+			name:      "github.com over HTTPS is accepted in any letter case",
+			forgeName: "github",
+			remote:    "https://GitHub.com/group/project.git",
+		},
+		{
+			name:      "GitHub's host for SSH over port 443 is accepted",
+			forgeName: "github",
+			remote:    "ssh://git@ssh.github.com:443/group/project.git",
+		},
+		{
+			name:      "github.com with a credential is accepted",
+			forgeName: "github",
+			remote:    "https://x-access-token:" + secret + "@github.com/group/project.git",
+		},
+		{
+			name:      "an Enterprise host over SSH is refused",
+			forgeName: "github",
+			remote:    "git@ghe.example.com:group/project.git",
+			wantErr:   []string{"ghe.example.com", "github.com", "not supported"},
+		},
+		{
+			name:      "an Enterprise host over HTTPS is refused",
+			forgeName: "github",
+			remote:    "https://x-access-token:" + secret + "@ghe.example.com/group/project.git",
+			wantErr:   []string{"ghe.example.com", "github.com"},
+		},
+		{
+			name:      "an SSH host alias is refused",
+			forgeName: "github",
+			remote:    "git@github-work:group/project.git",
+			wantErr:   []string{"github-work", "alias"},
+		},
+		{
+			name:      "a host that only starts with github.com is refused",
+			forgeName: "github",
+			remote:    "https://github.com.evil.example/group/project.git",
+			wantErr:   []string{"github.com.evil.example"},
+		},
+		{
+			name:      "github.com as the user of another host is refused",
+			forgeName: "github",
+			remote:    "https://github.com@evil.example/group/project.git",
+			wantErr:   []string{"evil.example"},
+		},
+		{
+			name:      "a mail address as user name of an Enterprise host is not quoted",
+			forgeName: "github",
+			remote:    "https://me@mail.com:" + secret + "@ghe.example.com/group/project.git",
+			wantErr:   []string{`"ghe.example.com"`},
+		},
+		{
+			name:      "a credential with an invalid character is not quoted",
+			forgeName: "github",
+			remote:    "https://me@mail.com:" + secret + "^x@ghe.example.com/group/project.git",
+			wantErr:   []string{`"ghe.example.com"`},
+		},
+		{
+			name:      "an origin that cannot be read is refused",
+			forgeName: "github",
+			remote:    "ftp://x-access-token:" + secret + "@github.com/group/project.git",
+			wantErr:   []string{"origin remote"},
+		},
+		{
+			name:      "a missing origin is refused",
+			forgeName: "github",
+			wantErr:   []string{"origin remote"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			runGit(t, dir, "init", "-q", "-b", "main")
-			runGit(t, dir, "remote", "add", "origin", tc.remote)
+			if tc.remote != "" {
+				runGit(t, dir, "remote", "add", "origin", tc.remote)
+			}
 			getenv := func(key string) string {
 				if key == "CI_SERVER_URL" {
 					return tc.ciServer

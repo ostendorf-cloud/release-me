@@ -10,8 +10,9 @@ inputs:
     required: true
   download-token:
     description: >-
-      Token sent when downloading the release archive and checksums, needed only for a private
-      release-me fork. Defaults to the calling workflow's own token.
+      Token sent when downloading the release archive and checksums from github.com, needed only
+      for a private release-me fork. Defaults to the calling workflow's own token on github.com
+      and to none on any other server.
     required: false
     default: ""
   component:
@@ -143,7 +144,8 @@ runs:
       if: steps.version.outputs.version != 'source'
       shell: bash
       env:
-        DOWNLOAD_TOKEN: ${{ inputs.download-token || github.token }}
+        DOWNLOAD_TOKEN: ${{ inputs.download-token }}
+        WORKFLOW_TOKEN: ${{ github.token }}
         VERSION: ${{ steps.version.outputs.version }}
         OS: ${{ steps.platform.outputs.os }}
         ARCH: ${{ steps.platform.outputs.arch }}

@@ -19,8 +19,11 @@ the signature of that digest is verified.
 The images of the sites start from the static-server base image that their Containerfiles pin by
 digest.
 
-A step completes what is missing and never overwrites a version: an image or a chart that is
-already in the registry is only signed if it has no signature.
+A step completes what is missing and never overwrites a version. An image or a chart that is
+already in the registry is reused when it has a signature of this release. Without one it is
+signed only when it equals what this run built: an image index the one that the digests of this
+run give, a chart the package of this run apart from the file times. Otherwise the step stops and signs
+nothing.
 
 Usage:
     python scripts/publish_sites.py image docs|landing|release-me
@@ -33,13 +36,18 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -276,17 +284,110 @@ def is_signed(run: Runner, target: str, repository: str, tag: str) -> bool:
     return True
 
 
-def sign_if_missing(
-    run: Runner, reference: str, digest: str, repository: str, tag: str
-) -> None:
-    """Signs an image by digest, unless the workflow already did."""
-    target = f"{reference}@{digest}"
-    if not is_signed(run, target, repository, tag):
-        run(["cosign", "sign", "--yes", target], None, None)
+def not_built_here(reference: str, version: str, digest: str) -> ValueError:
+    """The stop for a published version that nothing proves to be of this release."""
+    return ValueError(
+        f"{reference}:{version} is in the registry as {digest}, has no signature of this "
+        "release and is not what this run built. Nothing was signed. Find out who pushed it. "
+        "Then delete the version in the registry and re-run all jobs, or cut a new release"
+    )
+
+
+def built_digests(name: str, directory: Path) -> list[str]:
+    """The digests of the platforms of an image that the platform jobs of this run wrote."""
+    digests = []
+    for platform in IMAGE_PLATFORMS:
+        target = digest_file(name, platform, directory)
+        found = target.read_text().strip() if target.is_file() else ""
+        if not DIGEST_PATTERN.fullmatch(found):
+            raise ValueError(f"{target} holds no image digest")
+        digests.append(found)
+    return digests
+
+
+def is_built_index(
+    run: Runner, reference: str, digest: str, digests: Sequence[str]
+) -> bool:
+    """Whether the published index is the one that buildx would create from the digests of this
+    run. The dry run prints it and pushes nothing."""
+    sources = [f"{reference}@{found}" for found in digests]
+    inspect = ["docker", "buildx", "imagetools", "inspect", "--raw"]
+    create = ["docker", "buildx", "imagetools", "create", "--dry-run"]
+    published = run([*inspect, f"{reference}@{digest}"], None, None)
+    return json.loads(published) == json.loads(run([*create, *sources], None, None))
+
+
+def tar_stream(package: bytes) -> bytes:
+    """The decompressed tar stream of a chart package."""
+    try:
+        return gzip.decompress(package)
+    except (EOFError, OSError, zlib.error) as error:
+        raise ValueError(f"the chart package cannot be read: {error}") from error
+
+
+def header_offsets(stream: bytes) -> list[int]:
+    """Where the headers of the tar stream of the package of this run start. Refuses a name
+    that occurs twice and anything that is not a regular file."""
+    names: set[str] = set()
+    offsets: list[int] = []
+    try:
+        with tarfile.open(fileobj=io.BytesIO(stream), mode="r:") as tar:
+            for member in tar.getmembers():
+                if not member.isreg() or member.name in names:
+                    raise ValueError(
+                        f"the chart package holds {member.name!r} twice or not as a file"
+                    )
+                names.add(member.name)
+                # A long name has an extended header before the header of the file.
+                offsets += {member.offset, member.offset_data - tarfile.BLOCKSIZE}
+    except tarfile.TarError as error:
+        raise ValueError(f"the chart package cannot be read: {error}") from error
+    return offsets
+
+
+def without_times(stream: bytes, offsets: Sequence[int]) -> bytes:
+    """The tar stream with the file time and the checksum of each header set to zero."""
+    masked = bytearray(stream)
+    for offset in offsets:
+        masked[offset + 136 : offset + 156] = bytes(20)
+    return bytes(masked)
+
+
+def is_built_chart(
+    run: Runner, reference: str, digest: str, pulled: Path, package: Path
+) -> bool:
+    """Whether the published chart is the package of this run. The manifest must have the
+    pulled file as its only layer. Two packages of one chart differ in the file times, so the
+    tar streams are compared byte for byte without them. The published archive is never
+    parsed: Helm reads tar with other code, which can find files where `tarfile` sees none."""
+    inspect = ["docker", "buildx", "imagetools", "inspect", "--raw"]
+    manifest = json.loads(run([*inspect, f"{reference}@{digest}"], None, None))
+    published = pulled.read_bytes()
+    layer = f"sha256:{hashlib.sha256(published).hexdigest()}"
+    if [entry.get("digest") for entry in manifest.get("layers") or []] != [layer]:
+        return False
+    built = tar_stream(package.read_bytes())
+    offsets = header_offsets(built)
+    found = tar_stream(published)
+    return len(found) == len(built) and without_times(found, offsets) == without_times(
+        built, offsets
+    )
+
+
+def last_digest(output: str) -> str:
+    """The last digest a command printed."""
+    found = DIGEST_PATTERN.findall(output)
+    if not found:
+        raise ValueError("the command printed no digest")
+    return found[-1]
 
 
 def check_index(
-    run: Runner, reference: str, version: str, require_attestations: bool = True
+    run: Runner,
+    reference: str,
+    version: str,
+    digest: str,
+    require_attestations: bool = True,
 ) -> None:
     """Fails unless the index has an image and an attestation for every platform. When the
     attestations are not required, a missing one is only a warning."""
@@ -298,7 +399,7 @@ def check_index(
             "imagetools",
             "inspect",
             "--raw",
-            f"{reference}:{version}",
+            f"{reference}@{digest}",
         ],
     )
     try:
@@ -442,35 +543,40 @@ def release_image_manifest(
     directory: Path = DIGEST_DIR,
 ) -> None:
     """Creates the index of an image from the digests of its platforms, tags it, checks it and
-    signs it. A version that is in the registry is not created again, only checked and signed
-    if it has no signature.
+    signs it. A version that is in the registry is not created again. With a signature of this
+    release it is only checked. Without one it is signed only when it is the index that the
+    digests of this run give, otherwise the step stops.
 
-    For the image of the program, a published version may lack an attestation, the signature is
-    verified, and then `latest` moves if this is the newest stable release."""
+    For the image of the program, a signed, published version may lack an attestation, the
+    signature is verified, and then `latest` moves if this is the newest stable release."""
     version = version_from_tag(tag)
     image = IMAGES[name][1]
     reference = registry_path(owner, image)
     digest = published_digest(run, owner, image, version)
-    created = digest is None
     if digest is None:
-        digests = []
-        for platform in IMAGE_PLATFORMS:
-            target = digest_file(name, platform, directory)
-            found = target.read_text().strip() if target.is_file() else ""
-            if not DIGEST_PATTERN.fullmatch(found):
-                raise ValueError(f"{target} holds no image digest")
-            digests.append(found)
+        digests = built_digests(name, directory)
         run(manifest_command(reference, version, digests), None, None)
         digest = published_digest(run, owner, image, version)
         if digest is None:
             raise ValueError(
                 f"the index of {reference}:{version} is not in the registry"
             )
-    check_index(run, reference, version, created or name != PROGRAM)
-    sign_if_missing(run, reference, digest, repository, tag)
+    target = f"{reference}@{digest}"
+    signed = is_signed(run, target, repository, tag)
+    if not signed:
+        # Also covers an index created a moment ago, so a tag moved in between is not signed.
+        try:
+            digests = built_digests(name, directory)
+        except ValueError as error:
+            raise not_built_here(reference, version, digest) from error
+        if not is_built_index(run, reference, digest, digests):
+            raise not_built_here(reference, version, digest)
+    check_index(run, reference, version, digest, not signed or name != PROGRAM)
+    if not signed:
+        run(["cosign", "sign", "--yes", target], None, None)
     if name != PROGRAM:
         return
-    if not is_signed(run, f"{reference}@{digest}", repository, tag):
+    if not is_signed(run, target, repository, tag):
         raise ValueError(f"{reference}@{digest} has no signature after signing")
     move_latest(run, owner, repository, image, tag, digest)
 
@@ -509,7 +615,9 @@ def release_chart(
     chart_file: Path = CHART_FILE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Packages the chart and with publish pushes it as OCI and signs its digest."""
+    """Packages the chart and with publish pushes it as OCI and signs its digest. A version that
+    is in the registry is not pushed again. Without a signature of this release it is signed
+    only when it is this package apart from the file times, otherwise the step stops."""
     version = version_from_tag(tag)
     check_chart_versions(chart_file.read_text(), version)
     dist = dist or chart_file.parent.parent.parent / "dist"
@@ -542,24 +650,29 @@ def release_chart(
                     lambda: package_exists(run, owner, f"charts/{CHART_NAME}"),
                     env,
                 )
-                break
             except Missing:
                 pass
+            else:
+                digest = last_digest(output)
+                if is_signed(run, f"{reference}@{digest}", repository, tag):
+                    return
+                pulled = Path(tmp) / f"{CHART_NAME}-{version}.tgz"
+                if not is_built_chart(run, reference, digest, pulled, Path(package)):
+                    raise not_built_here(reference, version, digest)
+                break
         try:
             output = run(
                 ["helm", "push", package, f"oci://{registry_path(owner, 'charts')}"],
                 env,
                 None,
             )
+            digest = last_digest(output)
             break
         except subprocess.CalledProcessError:
             if attempt == CHART_PUSH_ATTEMPTS:
                 raise
             sleep(CHART_PUSH_WAIT_SECONDS)
-    found = DIGEST_PATTERN.findall(output)
-    if not found:
-        raise ValueError("the command printed no digest")
-    sign_if_missing(run, reference, found[-1], repository, tag)
+    run(["cosign", "sign", "--yes", f"{reference}@{digest}"], None, None)
 
 
 def subprocess_runner(

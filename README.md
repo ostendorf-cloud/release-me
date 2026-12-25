@@ -23,7 +23,7 @@
 
 ## ✨ What it is
 
-release-me reads the commit history since the last tag and writes one changelog entry per pull request. It takes the next version from Conventional Commits, opens a release pull request with the changelog, and creates the tag and the release when you merge that pull request. It runs on GitHub and GitLab, self hosted instances included.
+release-me reads the commit history since the last tag and writes one changelog entry per pull request. It takes the next version from Conventional Commits, opens a release pull request with the changelog, and creates the tag and the release when you merge that pull request. It runs on github.com and GitLab, self hosted GitLab instances included.
 
 ## 🎯 Why release-me
 
