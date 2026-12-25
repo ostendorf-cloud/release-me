@@ -78,6 +78,42 @@ func lockedVersion(patterns []releasepr.TitlePattern, title string) (versionStr 
 	return v.Version, ok
 }
 
+// TitleVersions returns the version the title of pr gives each component,
+// read the way release reads it: with the patterns the body records, the
+// default ones and the configured ones, for a component's own release pull
+// request, for every name in names, and for both shapes of a shared one.
+// single are the configured per-component patterns and shared the configured
+// patterns of the shared title of kind sharedKind: the other shared kind
+// gets none.
+func TitleVersions(
+	pr forge.PullRequest, names []string, single, shared []releasepr.TitlePattern, sharedKind releasepr.TitleKind,
+) map[string]string {
+	versions := map[string]string{}
+	for _, name := range names {
+		if v, ok := componentVersion(releasepr.ReadPatterns(single, pr.Body, releasepr.TitlePerComponent), pr.Title, name); ok {
+			versions[name] = v
+		}
+	}
+	patterns := func(kind releasepr.TitleKind) []releasepr.TitlePattern {
+		var configured []releasepr.TitlePattern
+		if kind == sharedKind {
+			configured = shared
+		}
+		return releasepr.ReadPatterns(configured, pr.Body, kind)
+	}
+	if titled, ok := sharedReleases(patterns(releasepr.TitleShared), pr.Title); ok {
+		for _, r := range titled {
+			versions[r.Name] = r.Version
+		}
+	}
+	if v, _, ok := releasepr.ParseAny(patterns(releasepr.TitleLocked), pr.Title); ok {
+		for _, name := range v.Components {
+			versions[name] = v.Version
+		}
+	}
+	return versions
+}
+
 // lockedReleaseBody renders the GitHub release body for one component of a
 // release pull request every component shares, locked or not: the free
 // text of the release-me-notes block, shared by every component, followed
@@ -161,6 +197,7 @@ func RunLocked(
 	}
 
 	var results []Result
+	majors := majorVersions{}
 	for _, pr := range prs {
 		if !pr.Merged {
 			continue
@@ -186,7 +223,7 @@ func RunLocked(
 				plan = append(plan, planned{comp: comp, versionStr: versionStr, ver: ver})
 			}
 
-			res, err := releaseShared(ctx, f, owner, repoName, base, "locked family", pr, plan, labels, draftUntilAssetsAttach, dryRun)
+			res, err := releaseShared(ctx, f, owner, repoName, base, "locked family", pr, plan, labels, majors, draftUntilAssetsAttach, dryRun)
 			if err != nil {
 				return nil, err
 			}
@@ -228,8 +265,9 @@ func RunLocked(
 // carry is an error: it was renamed or removed from release-me.yaml after
 // the pull request was opened, and tagging it under a guessed prefix
 // would be wrong; one merged into another branch than base only leaves
-// such a component out. draftUntilAssetsAttach and base are as in
-// RunLocked.
+// such a component out. A pull request that is already tagged, read only to
+// resume its drafts, skips such a component with a warning.
+// draftUntilAssetsAttach and base are as in RunLocked.
 func RunShared(
 	ctx context.Context, f forge.Forge, owner, repoName, branch, base string, comps []Component, titles []releasepr.TitlePattern,
 	labels Labels, draftUntilAssetsAttach, dryRun bool, logger *slog.Logger,
@@ -240,6 +278,7 @@ func RunShared(
 	}
 
 	var results []Result
+	majors := majorVersions{}
 	for _, pr := range prs {
 		if !pr.Merged {
 			continue
@@ -265,8 +304,11 @@ func RunShared(
 		for _, t := range titled {
 			i := slices.IndexFunc(comps, func(c Component) bool { return c.Name == t.Name })
 			if i < 0 {
-				// A pull request that is refused anyway must not fail the run.
-				if !onBase {
+				// A tagged pull request only has drafts left to resume, and a
+				// refused one is never pending: neither must fail the run.
+				if !pending {
+					logger.Warn("skipping a component that is no longer configured",
+						"component", t.Name, "number", pr.Number)
 					continue
 				}
 				return nil, fmt.Errorf("release: shared release pull request #%d: component %s is not configured", pr.Number, t.Name)
@@ -291,7 +333,7 @@ func RunShared(
 		}
 
 		logger.Debug("shared release pull request merged", "number", pr.Number, "title", pr.Title)
-		res, err := releaseShared(ctx, f, owner, repoName, base, "shared release pull request", pr, plan, labels, draftUntilAssetsAttach, dryRun)
+		res, err := releaseShared(ctx, f, owner, repoName, base, "shared release pull request", pr, plan, labels, majors, draftUntilAssetsAttach, dryRun)
 		if err != nil {
 			return nil, err
 		}
@@ -347,6 +389,9 @@ func resumeShared(
 				return nil, fmt.Errorf("release: %s: pull request #%d: merge commit: %w", who, pr.Number, err)
 			}
 		}
+		if _, err := tagOnCommit(ctx, f, owner, repoName, tag, sha); err != nil {
+			return nil, fmt.Errorf("release: %s: component %s: pull request #%d: %w", who, p.comp.Name, pr.Number, err)
+		}
 		results = append(results, Result{
 			PullRequestNumber: pr.Number, Name: p.comp.Name, Version: p.versionStr, Tag: tag,
 			Message: fmt.Sprintf("resuming unpublished release %s", tag),
@@ -364,7 +409,7 @@ func resumeShared(
 // or publishes it immediately; see RunLocked.
 func releaseShared(
 	ctx context.Context, f forge.Forge, owner, repoName, base, who string, pr forge.PullRequest, plan []planned,
-	labels Labels, draftUntilAssetsAttach, dryRun bool,
+	labels Labels, majors majorVersions, draftUntilAssetsAttach, dryRun bool,
 ) ([]Result, error) {
 	// Read in a dry run too, so it reports the refusal a real run would.
 	sha, err := f.MergeCommit(ctx, owner, repoName, pr.Number, base)
@@ -383,7 +428,7 @@ func releaseShared(
 				PullRequestNumber: pr.Number, Name: comp.Name, Version: versionStr, Tag: tag,
 				Message: dryRunMessage(comp, tag, comp.draft(draftUntilAssetsAttach)), HeadSHA: pr.HeadSHA,
 			}
-			mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, comp.Name, comp.TagPrefix, versionStr, "", comp.MajorTag, dryRun)
+			mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, comp.Name, comp.TagPrefix, versionStr, "", "", majors, comp.MajorTag, dryRun)
 			if err != nil {
 				return nil, err
 			}
@@ -421,7 +466,8 @@ func releaseShared(
 
 		message := releasedMessage(comp, tag, alreadyTagged, comp.draft(draftUntilAssetsAttach))
 
-		mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, comp.Name, comp.TagPrefix, versionStr, sha, comp.MajorTag, dryRun)
+		done := releasedState(comp, tag, comp.draft(draftUntilAssetsAttach))
+		mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, comp.Name, comp.TagPrefix, versionStr, sha, done, majors, comp.MajorTag, dryRun)
 		if err != nil {
 			return nil, err
 		}
@@ -540,8 +586,8 @@ type Result struct {
 	Message string
 	Skipped bool
 	// MajorTag is the major tag name major-tag moved or created, empty
-	// when major-tag is off for the component or the version released is
-	// a pre-release.
+	// when major-tag is off for the component, the version released is a
+	// pre-release or a higher version of its major exists.
 	MajorTag string
 	// MajorTagMessage reports what happened to the major tag, including
 	// why it was skipped; empty when major-tag is off for the component.
@@ -607,10 +653,18 @@ func MajorTagName(tagPrefix, releasedVersion string) (tag string, applies bool) 
 	return tagPrefix + strconv.Itoa(v.Major), true
 }
 
+// majorVersions maps a major tag to the highest version one run released
+// under it: a dry run and a draft that defers its tag leave no tag to read.
+type majorVersions map[string]version.Semver
+
 // applyMajorTag creates or force-moves the major tag for comp, named by
 // tagPrefix, onto sha, when majorTagEnabled and releasedVersion is not a
-// pre-release. dryRun reads whether the tag exists, to report accurately
-// what would happen, but writes nothing.
+// pre-release, and releasedVersion is the highest stable version of its
+// major: of the forge's tags and of what majors records for this run. A lower
+// one, a patch of an older line say, leaves the major tag alone and message
+// says so, with an empty tag. An equal one moves it, as a retry needs. dryRun
+// reads the tags, to report accurately what would happen, but writes nothing.
+// A failed write names done, how far the release got, and what to do.
 //
 // It runs for a drafted release too, which is deliberate and a known
 // limitation in one combination. With force-tag-creation on, the default,
@@ -628,8 +682,8 @@ func MajorTagName(tagPrefix, releasedVersion string) (tag string, applies bool) 
 // last existing version tag for as long as draft stays on. See
 // docs/04.reference/1.configuration.md's major-tag key.
 func applyMajorTag(
-	ctx context.Context, f forge.Forge, owner, repoName, componentName, tagPrefix, releasedVersion, sha string,
-	majorTagEnabled, dryRun bool,
+	ctx context.Context, f forge.Forge, owner, repoName, componentName, tagPrefix, releasedVersion, sha, done string,
+	majors majorVersions, majorTagEnabled, dryRun bool,
 ) (tag, message string, err error) {
 	if !majorTagEnabled {
 		return "", "", nil
@@ -638,6 +692,26 @@ func applyMajorTag(
 	if !applies {
 		return "", "pre-release, major tag not moved", nil
 	}
+
+	released, _ := version.ParseTag("v" + releasedVersion)
+	names, err := f.Tags(ctx, owner, repoName, tag+".")
+	if err != nil {
+		return "", "", fmt.Errorf("release: component %s: major tag %s: %w", componentName, tag, err)
+	}
+	highest := released
+	if v, ok := majors[tag]; ok && highest.Less(v) {
+		highest = v
+	}
+	for _, name := range names {
+		v, ok := version.ParseTag("v" + strings.TrimPrefix(name, tagPrefix))
+		if ok && !v.IsPreRelease() && v.Major == released.Major && highest.Less(v) {
+			highest = v
+		}
+	}
+	if released.Less(highest) {
+		return "", fmt.Sprintf("major tag %s not moved, %s%s is higher", tag, tagPrefix, highest), nil
+	}
+	majors[tag] = released
 
 	exists, err := f.TagExists(ctx, owner, repoName, tag)
 	if err != nil {
@@ -654,14 +728,22 @@ func applyMajorTag(
 
 	if exists {
 		if err := f.MoveTag(ctx, owner, repoName, tag, sha); err != nil {
-			return "", "", fmt.Errorf("release: component %s: move major tag %s: %w", componentName, tag, err)
+			return "", "", majorTagError(componentName, tag, done, "moved", err)
 		}
 		return tag, fmt.Sprintf("moved major tag %s", tag), nil
 	}
 	if err := f.CreateTag(ctx, owner, repoName, tag, sha); err != nil {
-		return "", "", fmt.Errorf("release: component %s: create major tag %s: %w", componentName, tag, err)
+		return "", "", majorTagError(componentName, tag, done, "created", err)
 	}
 	return tag, fmt.Sprintf("created major tag %s", tag), nil
+}
+
+// majorTagError reports a major tag the forge did not let release move or
+// create, after the release itself got as far as done.
+func majorTagError(componentName, tag, done, verb string, err error) error {
+	return fmt.Errorf("release: component %s: %s, but the major tag %s was not %s: %w: "+
+		"allow the App or token of the release to move %s, then run release again",
+		componentName, done, tag, verb, err, tag)
 }
 
 // Run tags, releases and swaps the label of every merged, pending-labeled
@@ -683,6 +765,7 @@ func Run(
 	}
 
 	var results []Result
+	majors := majorVersions{}
 	for _, pr := range prs {
 		if !pr.Merged {
 			continue
@@ -703,7 +786,7 @@ func Run(
 			if !ok {
 				return nil, fmt.Errorf("release: component %s: pull request #%d: version %q does not parse", comp.Name, pr.Number, versionStr)
 			}
-			result, err := releaseOne(ctx, f, owner, repoName, base, comp, pr, ver, labels, draftUntilAssetsAttach, dryRun)
+			result, err := releaseOne(ctx, f, owner, repoName, base, comp, pr, ver, labels, majors, draftUntilAssetsAttach, dryRun)
 			if err != nil {
 				return nil, err
 			}
@@ -778,6 +861,9 @@ func resumeOne(
 	if err != nil {
 		return Result{}, false, fmt.Errorf("release: component %s: pull request #%d: merge commit: %w", componentName, pr.Number, err)
 	}
+	if _, err := tagOnCommit(ctx, f, owner, repoName, tag, sha); err != nil {
+		return Result{}, false, fmt.Errorf("release: component %s: pull request #%d: %w", componentName, pr.Number, err)
+	}
 
 	return Result{
 		PullRequestNumber: pr.Number, Name: componentName, Version: versionStr, Tag: tag,
@@ -791,7 +877,7 @@ func resumeOne(
 // or publishes it immediately; see Run.
 func releaseOne(
 	ctx context.Context, f forge.Forge, owner, repoName, base string, comp Component,
-	pr forge.PullRequest, ver version.Semver, labels Labels, draftUntilAssetsAttach, dryRun bool,
+	pr forge.PullRequest, ver version.Semver, labels Labels, majors majorVersions, draftUntilAssetsAttach, dryRun bool,
 ) (Result, error) {
 	componentName, tagPrefix, majorTagEnabled := comp.Name, comp.TagPrefix, comp.MajorTag
 	// Single-component titles are normalized through Semver before the
@@ -812,7 +898,7 @@ func releaseOne(
 			PullRequestNumber: pr.Number, Name: componentName, Version: versionStr, Tag: tag,
 			Message: dryRunMessage(comp, tag, comp.draft(draftUntilAssetsAttach)), HeadSHA: pr.HeadSHA,
 		}
-		mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, componentName, tagPrefix, versionStr, "", majorTagEnabled, dryRun)
+		mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, componentName, tagPrefix, versionStr, "", "", majors, majorTagEnabled, dryRun)
 		if err != nil {
 			return Result{}, err
 		}
@@ -834,6 +920,16 @@ func releaseOne(
 		}
 	}
 
+	message := releasedMessage(comp, tag, alreadyTagged, comp.draft(draftUntilAssetsAttach))
+
+	done := releasedState(comp, tag, comp.draft(draftUntilAssetsAttach))
+	mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, componentName, tagPrefix, versionStr, sha, done, majors, majorTagEnabled, dryRun)
+	if err != nil {
+		return Result{}, err
+	}
+
+	// The labels swap last: a failed major tag keeps the pull request
+	// pending, so the next run repeats it.
 	prLabels, err := f.Labels(ctx, owner, repoName, pr.Number)
 	if err != nil {
 		return Result{}, fmt.Errorf("release: component %s: pull request #%d: labels: %w", componentName, pr.Number, err)
@@ -846,13 +942,6 @@ func releaseOne(
 	}
 	if err := f.SetLabels(ctx, owner, repoName, pr.Number, swapLabels(prLabels, remove, labels.Tagged)); err != nil {
 		return Result{}, fmt.Errorf("release: component %s: pull request #%d: set labels: %w", componentName, pr.Number, err)
-	}
-
-	message := releasedMessage(comp, tag, alreadyTagged, comp.draft(draftUntilAssetsAttach))
-
-	mtag, mmsg, err := applyMajorTag(ctx, f, owner, repoName, componentName, tagPrefix, versionStr, sha, majorTagEnabled, dryRun)
-	if err != nil {
-		return Result{}, err
 	}
 
 	return Result{
@@ -884,6 +973,20 @@ func releasedMessage(comp Component, tag string, alreadyTagged, draft bool) stri
 	}
 }
 
+// releasedState says how far the release of comp at tag got, for an error
+// that comes after it: the release is out, or drafted when draft is true,
+// or only tagged when comp skips the GitHub release.
+func releasedState(comp Component, tag string, draft bool) string {
+	switch {
+	case comp.SkipGitHubRelease:
+		return fmt.Sprintf("the tag %s is set", tag)
+	case draft:
+		return fmt.Sprintf("the release %s is drafted", tag)
+	default:
+		return fmt.Sprintf("the release %s is out", tag)
+	}
+}
+
 // dryRunMessage reports what release would do for comp at tag, its release
 // a draft when draft is true. Like releasedMessage, it calls out comp's
 // own TagOnPublish and Draft only.
@@ -903,24 +1006,54 @@ func dryRunMessage(comp Component, tag string, draft bool) string {
 // createTag creates tag on sha for comp, unless comp leaves its tag to the
 // release: then target is sha, for createRelease to hand the forge, which
 // creates the tag once the release is published. alreadyTagged is true
-// when the tag exists already: an earlier run got this far before failing
-// or being interrupted, and the caller carries on, so the release exists
-// and the label still swaps instead of the pull request staying pending
-// forever. The returned error names the step, for the caller to wrap with
+// when the tag exists already on sha: an earlier run got this far before
+// failing or being interrupted, and the caller carries on, so the release
+// exists and the label still swaps instead of the pull request staying
+// pending forever. A tag on another commit is an error, with and without
+// TagOnPublish, as the forge ignores the target of a release whose tag
+// exists. The returned error names the step, for the caller to wrap with
 // the component and the pull request.
 func createTag(
 	ctx context.Context, f forge.Forge, owner, repoName string, comp Component, tag, sha string,
 ) (target string, alreadyTagged bool, err error) {
 	if comp.TagOnPublish {
+		if _, err := tagOnCommit(ctx, f, owner, repoName, tag, sha); err != nil {
+			return "", false, err
+		}
 		return sha, false, nil
 	}
-	if err := f.CreateTag(ctx, owner, repoName, tag, sha); err != nil {
-		if !errors.Is(err, forge.ErrTagExists) {
-			return "", false, fmt.Errorf("create tag %s: %w", tag, err)
-		}
-		return "", true, nil
+	createErr := f.CreateTag(ctx, owner, repoName, tag, sha)
+	if createErr == nil {
+		return "", false, nil
 	}
-	return "", false, nil
+	if !errors.Is(createErr, forge.ErrTagExists) {
+		return "", false, fmt.Errorf("create tag %s: %w", tag, createErr)
+	}
+	exists, err := tagOnCommit(ctx, f, owner, repoName, tag, sha)
+	if err != nil {
+		return "", false, err
+	}
+	if !exists {
+		// The conflict is about something else, an invalid commit say: the
+		// forge's own error names the cause.
+		return "", false, fmt.Errorf("create tag %s: %w", tag, createErr)
+	}
+	return "", true, nil
+}
+
+// tagOnCommit reports whether tag exists, and fails when it points at
+// another commit than sha.
+func tagOnCommit(ctx context.Context, f forge.Forge, owner, repoName, tag, sha string) (exists bool, err error) {
+	got, err := f.TagCommit(ctx, owner, repoName, tag)
+	switch {
+	case errors.Is(err, forge.ErrTagNotFound):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("read tag %s: %w", tag, err)
+	case got != sha:
+		return true, fmt.Errorf("tag %s points at %s, not at the merge commit %s: delete or move the tag, then run release again", tag, got, sha)
+	}
+	return true, nil
 }
 
 // createRelease creates the release for tag, named name with body, a

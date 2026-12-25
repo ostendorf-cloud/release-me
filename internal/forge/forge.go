@@ -17,9 +17,13 @@ import (
 // number.
 var ErrNotFound = errors.New("pull request not found")
 
-// ErrTagExists is returned when CreateTag is asked to create a tag that
-// already exists.
+// ErrTagExists is returned, wrapping the forge's own error, when CreateTag
+// is asked to create a tag that already exists. The tag may point at
+// another commit: the caller must check it with TagCommit.
 var ErrTagExists = errors.New("tag already exists")
+
+// ErrTagNotFound is returned by TagCommit when the tag does not exist.
+var ErrTagNotFound = errors.New("tag not found")
 
 // ErrReleaseExists is returned when CreateRelease is asked to create a
 // release for a tag that already has one.
@@ -180,6 +184,14 @@ type Forge interface {
 
 	// TagExists reports whether tag already exists on the repository.
 	TagExists(ctx context.Context, owner, repo, tag string) (bool, error)
+
+	// TagCommit returns the SHA of the commit tag points at, following an
+	// annotated tag to its commit. ErrTagNotFound is returned when tag does
+	// not exist.
+	TagCommit(ctx context.Context, owner, repo, tag string) (string, error)
+
+	// Tags lists the name of every tag that starts with prefix.
+	Tags(ctx context.Context, owner, repo, prefix string) ([]string, error)
 
 	// MoveTag force-moves the existing tag named tag onto the commit sha.
 	// Callers check TagExists first; MoveTag never creates a tag.

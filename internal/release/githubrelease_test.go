@@ -56,6 +56,7 @@ func TestReleaseSkipsTheGitHubReleaseButStillTagsAndSwapsTheLabel(t *testing.T) 
 	skipMain := release.Component{Name: "main", Branch: "release-me/main", TagPrefix: "v", SkipGitHubRelease: true}
 	alreadyTagged := mergedFake("chore(main): release v0.2.0", "release: pending")
 	alreadyTagged.ExistingTags = map[string]bool{"v0.2.0": true}
+	alreadyTagged.TagSHAs = map[string]string{"v0.2.0": "4f2a9c1"}
 	cases := []struct {
 		name                   string
 		run                    releaseRun
@@ -206,6 +207,7 @@ func TestReleaseReportsTheCommitNotesAndAddressesOfEveryRelease(t *testing.T) {
 			fake: func() *forgetest.Fake {
 				f := withBody(mergedFake("chore(main): release v0.2.0", "release: pending"), mainBody)
 				f.ExistingTags = map[string]bool{"v0.2.0": true}
+				f.TagSHAs = map[string]string{"v0.2.0": "4f2a9c1"}
 				f.ExistingReleases = map[string]bool{"v0.2.0": true}
 				return f
 			}(),
@@ -424,6 +426,7 @@ func TestReleaseDraftsTheReleaseUnderDraftAndLeavesItForAHuman(t *testing.T) {
 	withDraft := func(f *forgetest.Fake, tag string) *forgetest.Fake {
 		f.ReleaseDrafts = map[string]bool{tag: true}
 		f.ExistingTags = map[string]bool{tag: true}
+		f.TagSHAs = map[string]string{tag: "4f2a9c1"}
 		return f
 	}
 	cases := []struct {
@@ -478,6 +481,7 @@ func TestReleaseDraftsTheReleaseUnderDraftAndLeavesItForAHuman(t *testing.T) {
 				f := mergedFake("chore: release api v1.3.0, web v0.4.1", "release: tagged")
 				f.ReleaseDrafts = map[string]bool{"api/v1.3.0": true, "web/v0.4.1": true}
 				f.ExistingTags = map[string]bool{"api/v1.3.0": true, "web/v0.4.1": true}
+				f.TagSHAs = map[string]string{"api/v1.3.0": "4f2a9c1", "web/v0.4.1": "4f2a9c1"}
 				return f
 			}(),
 			comps: apiDraft, draftUntilAssetsAttach: true,
@@ -489,6 +493,7 @@ func TestReleaseDraftsTheReleaseUnderDraftAndLeavesItForAHuman(t *testing.T) {
 				f := mergedFake("chore: release v0.3.0 (api, web)", "release: tagged")
 				f.ReleaseDrafts = map[string]bool{"api/v0.3.0": true, "web/v0.3.0": true}
 				f.ExistingTags = map[string]bool{"api/v0.3.0": true, "web/v0.3.0": true}
+				f.TagSHAs = map[string]string{"api/v0.3.0": "4f2a9c1", "web/v0.3.0": "4f2a9c1"}
 				return f
 			}(),
 			comps: apiDraft, draftUntilAssetsAttach: true,

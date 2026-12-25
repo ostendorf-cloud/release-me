@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
@@ -551,5 +553,67 @@ func TestFakeCompareURLHasGitHubsShape(t *testing.T) {
 	want := "https://github.com/ostendorf-cloud/duxt/compare/duxt@v0.8.1...duxt@v0.9.0"
 	if got != want {
 		t.Fatalf("CompareURL() = %q, want %q", got, want)
+	}
+}
+
+func TestFakeTagCommit(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		tag     string
+		want    string
+		wantErr string
+	}{
+		{name: "reports the configured commit", tag: "v0.1.0", want: "4f2a9c1"},
+		{name: "falls back to a created tag", tag: "v0.2.0", want: "deadbeef"},
+		{name: "names the missing entry of an existing tag", tag: "v0.3.0", wantErr: "without a TagSHAs entry"},
+		{name: "reports any other tag as not found", tag: "v0.4.0", wantErr: forge.ErrTagNotFound.Error()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &forgetest.Fake{
+				ExistingTags: map[string]bool{"v0.1.0": true, "v0.3.0": true},
+				TagSHAs:      map[string]string{"v0.1.0": "4f2a9c1"},
+			}
+			if err := f.CreateTag(context.Background(), "owner", "repo", "v0.2.0", "deadbeef"); err != nil {
+				t.Fatalf("CreateTag() error = %v", err)
+			}
+
+			got, err := f.TagCommit(context.Background(), "owner", "repo", tc.tag)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("TagCommit() error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("TagCommit() = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestFakeTagsListsExistingAndCreatedTagsWithThePrefix(t *testing.T) {
+	t.Parallel()
+	f := &forgetest.Fake{ExistingTags: map[string]bool{"v1": true, "v1.0.0": true, "v2.0.0": true, "v1.9.0": false}}
+	if err := f.CreateTag(context.Background(), "owner", "repo", "v1.1.0", "deadbeef"); err != nil {
+		t.Fatalf("CreateTag() error = %v", err)
+	}
+
+	got, err := f.Tags(context.Background(), "owner", "repo", "v1.")
+	if want := []string{"v1.0.0", "v1.1.0"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("Tags() = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestFakeMoveTagReturnsTheConfiguredError(t *testing.T) {
+	t.Parallel()
+	wantErr := errors.New("tag is protected")
+	f := &forgetest.Fake{MoveTagErr: wantErr}
+
+	err := f.MoveTag(context.Background(), "owner", "repo", "v1", "deadbeef")
+	if !errors.Is(err, wantErr) || len(f.MovedTags) != 0 {
+		t.Fatalf("MoveTag() error = %v, MovedTags = %+v; want %v and none", err, f.MovedTags, wantErr)
 	}
 }

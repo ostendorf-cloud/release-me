@@ -304,6 +304,10 @@ func doPRComponent(
 
 	switch {
 	case existing != nil && !plan.changed && body == existing.Body && title == existing.Title:
+		if err := restorePendingLabel(ctx, f, owner, repoName, *existing, cfg.Labels.Pending, dryRun,
+			func(line string) { printLine(stdout, comp.Name, multi, line) }); err != nil {
+			return err
+		}
 		recordPR(ctx, dryRun, *existing, comp.Branch, []string{comp.Name})
 		printLine(stdout, comp.Name, multi, "release pull request up to date")
 		return nil
@@ -538,6 +542,10 @@ func publishSharedPR(
 ) error {
 	switch {
 	case existing != nil && !plan.changed && body == existing.Body && title == existing.Title:
+		if err := restorePendingLabel(ctx, f, owner, repoName, *existing, cfg.Labels.Pending, dryRun,
+			func(line string) { fmt.Fprintln(stdout, line) }); err != nil {
+			return err
+		}
 		recordPR(ctx, dryRun, *existing, branch, components)
 		fmt.Fprintln(stdout, "release pull request up to date")
 		return nil
@@ -763,23 +771,12 @@ func commitOnBase(ctx context.Context, f forge.Forge, owner, repoName, base stri
 // instead of a silent loop that reopens the same release pull request and
 // re-releases the same version forever.
 func unpublishedDeferredRelease(ctx context.Context, f forge.Forge, owner, repoName string, cfg config.Config, pr forge.PullRequest) (string, error) {
-	versions := map[string]string{}
 	components := cfg.Resolve()
+	names := make([]string, 0, len(components))
 	for _, comp := range components {
-		if v, ok := tagrelease.VersionFromTitle(pr.Title, comp.Name); ok {
-			versions[comp.Name] = v
-		}
+		names = append(names, comp.Name)
 	}
-	if titled, ok := tagrelease.ParseSharedTitle(pr.Title); ok {
-		for _, r := range titled {
-			versions[r.Name] = r.Version
-		}
-	}
-	if v, names, ok := tagrelease.VersionFromLockedTitle(pr.Title); ok {
-		for _, name := range names {
-			versions[name] = v
-		}
-	}
+	versions := tagrelease.TitleVersions(pr, names, cfg.TitlePatterns(), cfg.SharedTitlePatterns(), cfg.SharedTitleKind())
 	for _, comp := range components {
 		v := versions[comp.Name]
 		if comp.ForceTagCreation || v == "" {
@@ -830,6 +827,27 @@ func resolveBaseBranch(ctx context.Context, f forge.Forge, dir, owner, repoName 
 		return "", fmt.Errorf("release-me: default branch: %w, and the origin HEAD fallback failed: %w", err, fallbackErr)
 	}
 	return fallback, nil
+}
+
+// restorePendingLabel adds the pending labels back to an open release pull
+// request that is otherwise up to date and lost one, or a run that failed
+// after opening it never set it: without them release would not tag it after
+// the merge. print receives the line that says so.
+func restorePendingLabel(
+	ctx context.Context, f forge.Forge, owner, repoName string, pr forge.PullRequest, pending []string, dryRun bool, print func(string),
+) error {
+	if tagrelease.HasAll(pr.Labels, pending) {
+		return nil
+	}
+	if dryRun {
+		print(fmt.Sprintf("would add the missing pending label to pull request #%d", pr.Number))
+		return nil
+	}
+	if err := ensurePendingLabel(ctx, f, owner, repoName, pr.Number, pr.Labels, pending); err != nil {
+		return err
+	}
+	print(fmt.Sprintf("added the missing pending label to pull request #%d", pr.Number))
+	return nil
 }
 
 // ensurePendingLabel adds every pending label a pull request does not carry

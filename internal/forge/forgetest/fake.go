@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ostendorf-cloud/release-me/internal/forge"
 )
@@ -161,6 +162,14 @@ type Fake struct {
 	// present, returning forge.ErrTagExists instead of recording a call,
 	// and that TagExists reports as present.
 	ExistingTags map[string]bool
+
+	// TagSHAs maps a tag name to the commit TagCommit reports for it. A tag
+	// without an entry falls back to CreatedTags.
+	TagSHAs map[string]string
+
+	// MoveTagErr, when set, is returned by MoveTag instead of recording the
+	// call.
+	MoveTagErr error
 
 	// TagExistsErr, when set, is returned by TagExists instead of
 	// consulting ExistingTags.
@@ -425,8 +434,46 @@ func (f *Fake) TagExists(_ context.Context, _, _, tag string) (bool, error) {
 	return f.ExistingTags[tag], nil
 }
 
+// TagCommit implements forge.Forge: the TagSHAs entry, else the commit of
+// the recorded CreateTag call. A tag that is only in ExistingTags has no
+// known commit, so the error names the missing entry.
+func (f *Fake) TagCommit(_ context.Context, _, _, tag string) (string, error) {
+	if sha, ok := f.TagSHAs[tag]; ok {
+		return sha, nil
+	}
+	for _, c := range f.CreatedTags {
+		if c.Tag == tag {
+			return c.SHA, nil
+		}
+	}
+	if f.ExistingTags[tag] {
+		return "", fmt.Errorf("forgetest: tag %s is in ExistingTags without a TagSHAs entry", tag)
+	}
+	return "", forge.ErrTagNotFound
+}
+
+// Tags implements forge.Forge over ExistingTags and CreatedTags, sorted.
+func (f *Fake) Tags(_ context.Context, _, _, prefix string) ([]string, error) {
+	var names []string
+	for name, ok := range f.ExistingTags {
+		if ok && strings.HasPrefix(name, prefix) {
+			names = append(names, name)
+		}
+	}
+	for _, c := range f.CreatedTags {
+		if strings.HasPrefix(c.Tag, prefix) {
+			names = append(names, c.Tag)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
+}
+
 // MoveTag implements forge.Forge.
 func (f *Fake) MoveTag(_ context.Context, owner, repo, tag, sha string) error {
+	if f.MoveTagErr != nil {
+		return f.MoveTagErr
+	}
 	f.MovedTags = append(f.MovedTags, MoveTagCall{Owner: owner, Repo: repo, Tag: tag, SHA: sha})
 	return nil
 }
