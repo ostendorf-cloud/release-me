@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -56,5 +57,36 @@ func TestPRRestoresTheMissingPendingLabelOfAnUnchangedPullRequest(t *testing.T) 
 				}
 			})
 		}
+	}
+}
+
+// The pull request is unchanged for the older commit, but the pending label
+// is a write, so the job of the newer commit adds it.
+func TestPRAddsNoPendingLabelFromAStaleCheckout(t *testing.T) {
+	for _, family := range prFamilies {
+		t.Run(family.name, func(t *testing.T) {
+			dir, origin, cfg := family.repo(t)
+			f := newPRFake(origin)
+			if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, io.Discard); err != nil {
+				t.Fatalf("doPR() first run error = %v", err)
+			}
+			openAfterCreate(t, f, origin, f.CreatedPullRequests[0].Body)
+			f.ListResponses[0].PullRequests[0].Labels = nil
+			planned := gitOut(t, dir, "rev-parse", "HEAD")
+			commitEntry(t, dir, "chore: tidy up")
+			runGit(t, dir, "checkout", "-q", "--detach", planned)
+
+			var stdout bytes.Buffer
+			if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, &stdout); err != nil {
+				t.Fatalf("doPR() on the older commit error = %v, want none", err)
+			}
+
+			if !strings.Contains(stdout.String(), "main moved on: planned on commit "+planned) {
+				t.Fatalf("stdout = %q, want the stale checkout named", stdout.String())
+			}
+			if len(f.AddLabelsCalls) != 0 || len(f.UpdatedPullRequests) != 0 {
+				t.Fatalf("AddLabelsCalls = %+v, updates = %+v, want nothing written", f.AddLabelsCalls, f.UpdatedPullRequests)
+			}
+		})
 	}
 }

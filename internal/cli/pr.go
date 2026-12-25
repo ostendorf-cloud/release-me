@@ -331,6 +331,12 @@ func doPRComponent(
 	switch {
 	case existing != nil && !plan.changed && body == existing.Body && title == existing.Title:
 		if err := restorePendingLabel(ctx, f, owner, repoName, *existing, cfg.Labels.Pending, dryRun,
+			func() error {
+				if err := plan.checkBase(ctx, base); err != nil {
+					return fmt.Errorf("release-me: component %s: %w", comp.Name, err)
+				}
+				return nil
+			},
 			func(line string) { printLine(stdout, comp.Name, multi, line) }); err != nil {
 			return err
 		}
@@ -572,6 +578,12 @@ func publishSharedPR(
 	switch {
 	case existing != nil && !plan.changed && body == existing.Body && title == existing.Title:
 		if err := restorePendingLabel(ctx, f, owner, repoName, *existing, cfg.Labels.Pending, dryRun,
+			func() error {
+				if err := plan.checkBase(ctx, base); err != nil {
+					return fmt.Errorf("release-me: %s: %w", who, err)
+				}
+				return nil
+			},
 			func(line string) { fmt.Fprintln(stdout, line) }); err != nil {
 			return err
 		}
@@ -864,9 +876,11 @@ func resolveBaseBranch(ctx context.Context, f forge.Forge, dir, owner, repoName 
 // restorePendingLabel adds the pending labels back to an open release pull
 // request that is otherwise up to date and lost one, or a run that failed
 // after opening it never set it: without them release would not tag it after
-// the merge. print receives the line that says so.
+// the merge. check runs before the labels are written, and its error keeps
+// them unwritten. print receives the line that says so.
 func restorePendingLabel(
-	ctx context.Context, f forge.Forge, owner, repoName string, pr forge.PullRequest, pending []string, dryRun bool, print func(string),
+	ctx context.Context, f forge.Forge, owner, repoName string, pr forge.PullRequest, pending []string, dryRun bool,
+	check func() error, print func(string),
 ) error {
 	if tagrelease.HasAll(pr.Labels, pending) {
 		return nil
@@ -874,6 +888,9 @@ func restorePendingLabel(
 	if dryRun {
 		print(fmt.Sprintf("would add the missing pending label to pull request #%d", pr.Number))
 		return nil
+	}
+	if err := check(); err != nil {
+		return err
 	}
 	if err := ensurePendingLabel(ctx, f, owner, repoName, pr.Number, pr.Labels, pending); err != nil {
 		return err
