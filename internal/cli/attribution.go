@@ -151,6 +151,19 @@ func (a *attribution) subCommits(ctx context.Context, sha string) ([]history.Ent
 	return subs, nil
 }
 
+// subCommitsFor returns a subCommitReader of the sub commits that count for
+// comp, filter applied to each as to any other commit. named keeps reading
+// every sub commit: a footer on any of them attributes the merge.
+func (a *attribution) subCommitsFor(comp config.ResolvedComponent) subCommitReader {
+	return func(ctx context.Context, sha string) ([]history.Entry, error) {
+		subs, err := a.subCommits(ctx, sha)
+		if err != nil {
+			return nil, err
+		}
+		return a.filter(ctx, subs, comp)
+	}
+}
+
 // warnUnknown logs a "Release-Component" footer naming no configured
 // component, once per commit and name, never failing the run, the same way
 // a refused "Release-As" footer is: the name reaches no component, so the

@@ -125,7 +125,7 @@ func preReleaseEntries(
 	if err != nil {
 		return "", nil, "", err
 	}
-	_, restricted, err := assembleEntries(ctx, f, owner, repoName, raw, cfg.FallbackType, comp.ChangelogSource, attr.subCommits)
+	_, restricted, err := assembleEntries(ctx, f, owner, repoName, raw, cfg.FallbackType, comp.ChangelogSource, attr.subCommitsFor(comp))
 	if err != nil {
 		return "", nil, "", err
 	}
