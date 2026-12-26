@@ -16,7 +16,7 @@
     "dark": "Dunkel"
   },
   "meta": {
-    "title": "release-me: vom Commit zum fertigen Release",
+    "title": "release-me: von der Commit-Historie zum Release-Pull-Request",
     "description": "release-me liest die Commits seit dem letzten Tag und öffnet einen Release-Pull-Request mit Changelog und nächster Version. Sobald du ihn mergst, legt release-me Tag und Release an. Für GitHub und GitLab, unter Apache-2.0."
   },
   "nav": {
@@ -26,7 +26,7 @@
     "repository": "Repository mit dem Quellcode auf GitHub"
   },
   "hero": {
-    "title": "Vom Commit zum fertigen Release",
+    "title": "Von der Commit-Historie zum Release-Pull-Request",
     "lead": "release-me liest die Commits seit dem letzten Tag, schreibt für jeden Pull Request einen Eintrag in den Changelog und bestimmt die nächste Version nach Conventional Commits. Sobald du den Release-Pull-Request mergst, legt release-me Tag und Release an.",
     "start": "Das erste Release anlegen",
     "compare": "Tools vergleichen",
@@ -41,13 +41,13 @@
       },
       "license": {
         "value": "Apache-2.0",
-        "label": "als Open-Source-Lizenz"
+        "label": "Open-Source-Lizenz"
       }
     },
-    "pictureAlt": "Das Zeichen von release-me, ein Release-Tag mit einem Pfeil nach oben, neben der Überschrift: Vom Commit zum fertigen Release"
+    "pictureAlt": "Das Zeichen von release-me, ein Release-Tag mit einem Pfeil nach oben, neben der Überschrift: Von der Commit-Historie zum Release-Pull-Request"
   },
   "install": {
-    "label": "Installationsart",
+    "label": "release-me installieren oder ausführen",
     "snippet": "Snippet für {method}",
     "method": {
       "mise": "mise",
@@ -144,15 +144,15 @@
   "compare": {
     "eyebrow": "Vergleich",
     "title": "release-me und andere Tools",
-    "text": "In der Dokumentation steht release-me neben release-please, releaser-pleaser, bumpthis, semantic-release und Changesets, verglichen nach Forges, Betrieb, Monorepos, signierten Releases und Lizenzen. Zu jeder Antwort gehört eine Quelle, und du erfährst, wann ein anderes Tool besser passt.",
+    "text": "Die Dokumentation vergleicht release-me mit release-please, releaser-pleaser, bumpthis, semantic-release und Changesets nach Forges, Betrieb, Monorepos, signierten Releases und Lizenzen. Zu jeder Antwort gehört eine Quelle, und du erfährst, wann ein anderes Tool besser passt.",
     "link": "Zum Vergleich"
   },
   "license": {
     "eyebrow": "Lizenz",
     "title": "Open Source unter Apache-2.0",
-    "text": "release-me steht unter der Apache License 2.0. Im Repository findest du den Quellcode, die Prüfungen und die Release-Workflows.",
+    "text": "release-me steht unter der Apache License 2.0. Im Repository findest du den Quellcode, die Checks und die Release-Workflows.",
     "reportTitle": "Eine Sicherheitslücke melden",
-    "reportText": "Melde sie vertraulich über die Schwachstellenmeldung des Repositorys auf GitHub oder schreibe an security{'@'}ostendorf.cloud. Bitte eröffne dafür kein öffentliches Issue.",
+    "reportText": "Nutze dafür die vertrauliche Schwachstellenmeldung des Repositorys auf GitHub oder schreibe an security{'@'}ostendorf.cloud. Bitte eröffne kein öffentliches Issue.",
     "reportPrivate": "Auf GitHub melden",
     "reportLink": "E-Mail senden",
     "sourceLink": "Quellcode ansehen"
