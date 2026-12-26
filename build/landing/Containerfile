@@ -43,7 +43,7 @@ ARG REVISION=unknown
 LABEL org.opencontainers.image.title="release-me landing page" \
       org.opencontainers.image.description="The landing page of release-me, served by static-server" \
       org.opencontainers.image.source="https://github.com/ostendorf-cloud/release-me" \
-      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.licenses="Apache-2.0 AND LicenseRef-Proprietary" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 

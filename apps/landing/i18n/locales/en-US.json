@@ -7,8 +7,7 @@
   },
   "preferences": {
     "languageCurrent": "Language: {name}",
-    "theme": "Theme",
-    "themeCurrent": "Theme: {name}"
+    "theme": "Theme"
   },
   "theme": {
     "system": "System",
@@ -167,11 +166,22 @@
     "legalLabel": "Legal",
     "imprint": "Imprint",
     "privacy": "Privacy",
-    "newTab": "(opens in a new tab)"
+    "copyright": "© {year} release-me"
   },
   "error": {
     "title": "This page does not exist",
     "text": "The address is wrong or the page has moved.",
     "home": "Go to the start page"
+  },
+  "imprint": {
+    "title": "Imprint",
+    "description": "Who runs this installation of the release-me site, with address and contact."
+  },
+  "privacy": {
+    "title": "Privacy policy",
+    "description": "Which data this installation of the release-me site processes, what your browser stores and which rights you have."
+  },
+  "legal": {
+    "missing": "The operator of this installation has not entered any details."
   }
 }

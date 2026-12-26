@@ -29,6 +29,9 @@ EXEMPT_PATHS: tuple[str, ...] = (
     # The landing page shows these files to visitors as they are, and a test compares them
     # with the text of the documentation. A header line would show on the page.
     "apps/landing/content/",
+    # The text of the privacy page is content, all rights reserved, and not under the license of
+    # the repository. See NOTICE.
+    "apps/landing/app/legal/",
 )
 
 HEAD_LINES = 5

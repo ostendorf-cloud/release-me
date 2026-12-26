@@ -124,6 +124,8 @@ knows, of the types that take a comment. A symlink to a source file is covered b
 - JSON, lockfiles, Markdown, plain text, SVG, images, golden files, `go.mod`, `go.sum`,
   `LICENSE`, `VERSION` and the `.yml` files of the documentation content carry no header.
   Generated files that name themselves, empty files and `testdata` directories carry none.
+  `apps/landing/content/` carries none, because the page shows these files as they are.
+  `apps/landing/app/legal/` carries none, because it is content, all rights reserved (`NOTICE`).
 - A new file type that should carry a header is added in `scripts/license_files.py` only, so
   the file set cannot drift between the checks.
 - `tests/test_script_check_license.py` and `tests/test_script_license_files.py` run both
