@@ -23,7 +23,9 @@ COPY apps/docs ./apps/docs
 # The site is built once. The origin and the base path are placeholders, which static-server
 # writes into the files when the container starts (STATIC_SERVER_PUBLIC_URL).
 ENV DOCS_SITE_URL=https://__ss_origin__.invalid/__ss_base__ \
-    NUXT_APP_BASE_URL=/__ss_base__/
+    NUXT_APP_BASE_URL=/__ss_base__/ \
+    IMPRINT_URL=https://__ss_imprint_url__.invalid \
+    PRIVACY_URL=https://__ss_privacy_url__.invalid
 # The layer finds the root of the repository by a .git entry, and reads the pages from there. The
 # build reads no history, so an empty folder is enough.
 # The result is in apps/docs/.output/public.
@@ -48,6 +50,7 @@ COPY --from=site /src/apps/docs/.output/public /public
 COPY build/docs/static-server.yaml /static-server.yaml
 
 # Set STATIC_SERVER_PUBLIC_URL when you start the container. Without it the site answers on
-# http://localhost:3000.
+# http://localhost:3000. STATIC_SERVER_VAR_IMPRINT_URL and STATIC_SERVER_VAR_PRIVACY_URL add the
+# links to the legal pages.
 # Fail the build when the manifest or a file is wrong, or when the site ships a source map.
 RUN ["/static-server", "check", "--deny-source-maps"]

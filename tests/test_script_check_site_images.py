@@ -161,6 +161,36 @@ class Commands(unittest.TestCase):
             )
 
 
+class LegalPages(unittest.TestCase):
+    def test_a_page_with_both_links_has_no_finding(self) -> None:
+        body = "".join(
+            f'<a href="{url}">x</a>' for url in image_check.LEGAL_ENV.values()
+        )
+        self.assertEqual(image_check.legal_link_findings("docs", body), [])
+
+    def test_a_missing_legal_link_is_found(self) -> None:
+        findings = image_check.legal_link_findings("landing", "<footer></footer>")
+        self.assertEqual(len(findings), 2)
+        self.assertIn("https://example.com/imprint", findings[0])
+
+    def test_an_imprint_that_names_the_operator_has_no_finding(self) -> None:
+        self.assertEqual(image_check.imprint_findings(200, "<p>Erika Beispiel</p>"), [])
+
+    def test_an_imprint_without_the_operator_is_found(self) -> None:
+        findings = image_check.imprint_findings(404, "https://__ss_x__.invalid")
+        self.assertEqual(len(findings), 3)
+
+    def test_both_images_get_the_legal_addresses_and_only_the_landing_an_operator(
+        self,
+    ) -> None:
+        for name, env in image_check.EXAMPLE_ENV.items():
+            with self.subTest(image=name):
+                self.assertLessEqual(set(image_check.LEGAL_ENV), set(env))
+        self.assertNotIn(
+            "STATIC_SERVER_VAR_OPERATOR_NAME", image_check.EXAMPLE_ENV["docs"]
+        )
+
+
 class Assets(unittest.TestCase):
     page = (
         '<link rel="icon" type="image/svg+xml" href="/docs/favicon.svg">'

@@ -5,7 +5,8 @@ The check fails when an image has a shell, runs as root, lacks a label, does not
 with a read-only file system, all capabilities dropped and no network, does not answer
 its health check, or does not stop with exit code 0 on SIGTERM. A second run publishes
 the port on the loopback address and reads real answers: the start page, the values that the
-environment of the container sets, the security headers and `/healthz`.
+environment of the container sets, the links to the legal pages, the imprint of the landing page,
+the security headers and `/healthz`.
 
 The images start from the base image that their Containerfiles pin. The check builds from the
 root of the repository.
@@ -35,13 +36,28 @@ PAGES = {
     "landing": "/en-US",
 }
 PREFIXES = {"docs": "/docs", "landing": ""}
+LEGAL_ENV: Mapping[str, str] = {
+    "STATIC_SERVER_VAR_IMPRINT_URL": "https://example.com/imprint",
+    "STATIC_SERVER_VAR_PRIVACY_URL": "https://example.com/privacy",
+}
+# An invented operator. The legal pages of the landing page show their text with it.
+OPERATOR_ENV: Mapping[str, str] = {
+    "STATIC_SERVER_VAR_OPERATOR_NAME": "Erika Beispiel",
+    "STATIC_SERVER_VAR_OPERATOR_STREET": "Beispielweg 1",
+    "STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE": "12345",
+    "STATIC_SERVER_VAR_OPERATOR_CITY": "Beispielstadt",
+    "STATIC_SERVER_VAR_OPERATOR_EMAIL": "erika@example.com",
+}
 EXAMPLE_ENV: Mapping[str, Mapping[str, str]] = {
-    "docs": {"STATIC_SERVER_PUBLIC_URL": "https://example.com/docs"},
+    "docs": {"STATIC_SERVER_PUBLIC_URL": "https://example.com/docs", **LEGAL_ENV},
     "landing": {
         "STATIC_SERVER_PUBLIC_URL": "https://example.com",
         "STATIC_SERVER_VAR_DOCS_URL": "https://docs.example.com",
+        **LEGAL_ENV,
+        **OPERATOR_ENV,
     },
 }
+IMPRINT_PAGE = "/de-DE/imprint"
 REQUIRED_LABELS = (
     "org.opencontainers.image.title",
     "org.opencontainers.image.source",
@@ -228,6 +244,28 @@ def asset_findings(name: str, body: str, prefix: str, base: str) -> list[str]:
     return findings
 
 
+def legal_link_findings(name: str, body: str) -> list[str]:
+    """Findings when the start page lacks a link to a legal page."""
+    return [
+        f"{name}: the start page has no link to {address}"
+        for address in LEGAL_ENV.values()
+        if f'href="{address}"' not in body
+    ]
+
+
+def imprint_findings(status: int, body: str) -> list[str]:
+    """Findings when the imprint of the landing page does not name the operator."""
+    name = OPERATOR_ENV["STATIC_SERVER_VAR_OPERATOR_NAME"]
+    findings = []
+    if status != 200:
+        findings.append(f"landing: {IMPRINT_PAGE} answers {status}")
+    if name not in body:
+        findings.append(f"landing: {IMPRINT_PAGE} does not name {name}")
+    if "__ss_" in body:
+        findings.append(f"landing: {IMPRINT_PAGE} still has a placeholder")
+    return findings
+
+
 def check_published(engine: str, name: str, container: str) -> list[str]:
     """Reads real answers from an image that publishes its port."""
     base = f"http://{published_address(engine, container)}"
@@ -247,6 +285,11 @@ def check_published(engine: str, name: str, container: str) -> list[str]:
         and EXAMPLE_ENV["landing"]["STATIC_SERVER_VAR_DOCS_URL"] not in body
     ):
         findings.append("landing: the link to the documentation is not in the page")
+    # The documentation is asked for one of its pages, which has the same footer as its start.
+    findings += legal_link_findings(name, body)
+    if name == "landing":
+        status, _, imprint = fetch(base + IMPRINT_PAGE)
+        findings += imprint_findings(status, imprint)
     findings += asset_findings(name, body, PREFIXES[name], base)
     if fetch(prefix + "/healthz")[0] != 200:
         findings.append(f"{name}: /healthz does not answer 200")
