@@ -32,7 +32,8 @@ and are not repeated here.
   `commit-signatures`. The license checks live here too: `license_files.py`,
   `check_license_headers.py` and `check_license_spdx.py`. `affected_checks.py` lists the macOS
   checks a pull request can affect, from `.github/affected-checks.json`, as the job
-  `affected`. No shell script is left in the repository.
+  `affected`. `chart_kubeconform.py` checks the rendered chart, keeps the schemas in
+  `.task/kubeconform` and retries failed downloads. No shell script is left in the repository.
 - `docs/`: the user documentation as Markdown in duxt's numbered layout, English in `docs/` and
   German in `docs/de/`. `apps/docs/`: the duxt site that builds it. `task dev:docs` serves it.
   A change a user sees changes both languages.
