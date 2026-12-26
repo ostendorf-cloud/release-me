@@ -33,14 +33,14 @@ function onChange(value: unknown) {
         />
         <p class="mt-4 text-muted-foreground">{{ note }}</p>
         <div class="mt-8 flex flex-wrap gap-3">
-          <UiButton v-if="ci === 'github' && links.github" as-child variant="outline" size="sm">
-            <a :href="links.github" :data-ss-any="links.github">{{ t('ci.githubGuide') }}<ArrowRight aria-hidden="true" /></a>
+          <UiButton v-for="href in oneOrNone(ci === 'github' ? links.github : null)" :key="href" as-child variant="outline" size="sm">
+            <a :href="href" :data-ss-any="href">{{ t('ci.githubGuide') }}<ArrowRight aria-hidden="true" /></a>
           </UiButton>
-          <UiButton v-if="ci === 'gitlab' && links.gitlab" as-child variant="outline" size="sm">
-            <a :href="links.gitlab" :data-ss-any="links.gitlab">{{ t('ci.gitlabGuide') }}<ArrowRight aria-hidden="true" /></a>
+          <UiButton v-for="href in oneOrNone(ci === 'gitlab' ? links.gitlab : null)" :key="href" as-child variant="outline" size="sm">
+            <a :href="href" :data-ss-any="href">{{ t('ci.gitlabGuide') }}<ArrowRight aria-hidden="true" /></a>
           </UiButton>
-          <UiButton v-if="links.migrate" as-child variant="ghost" size="sm">
-            <a :href="links.migrate" :data-ss-any="links.migrate">{{ t('ci.migrate') }}<ArrowRight aria-hidden="true" /></a>
+          <UiButton v-for="href in oneOrNone(links.migrate)" :key="href" as-child variant="ghost" size="sm">
+            <a :href="href" :data-ss-any="href">{{ t('ci.migrate') }}<ArrowRight aria-hidden="true" /></a>
           </UiButton>
         </div>
       </div>

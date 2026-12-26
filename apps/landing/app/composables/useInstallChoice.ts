@@ -25,7 +25,8 @@ export const snippets: Record<InstallMethod, string> = {
 
 export const ciSnippets: Record<CiForge, string> = { github: githubAction, gitlab: gitlabCi }
 
-const storageKey = 'release_me_install'
+// The privacy page names this key: tests/legal.test.ts compares them.
+export const installStorageKey = 'release_me_install'
 
 function isMethod(value: unknown): value is InstallMethod {
   return installMethods.some((method) => method === value)
@@ -46,7 +47,7 @@ export function useInstallChoice() {
     if (restored.value) return
     restored.value = true
     try {
-      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as Record<string, unknown>
+      const stored = JSON.parse(window.localStorage.getItem(installStorageKey) ?? '{}') as Record<string, unknown>
       if (isMethod(stored.method)) method.value = stored.method
       if (isForge(stored.ci)) ci.value = stored.ci
     } catch {
@@ -56,7 +57,7 @@ export function useInstallChoice() {
 
   function save() {
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify({ method: method.value, ci: ci.value }))
+      window.localStorage.setItem(installStorageKey, JSON.stringify({ method: method.value, ci: ci.value }))
     } catch {
       // Storage can be blocked. The choice then lasts until the page closes.
     }

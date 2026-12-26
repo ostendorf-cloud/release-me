@@ -18,6 +18,41 @@ const ogLocale = (locale: string) => locale.replace('-', '_')
 
 type LinkTag = { rel: 'canonical'; href: string } | { rel: 'alternate'; hreflang: string; href: string }
 
+// The pages of the site below a locale: the path after the locale. The start page has none.
+export const pagePaths = ['', '/imprint', '/privacy'] as const
+export type PagePath = (typeof pagePaths)[number]
+
+// The canonical address of a page and the address of each language, the default one included.
+function addressLinks(settings: Settings, locale: string, path: PagePath): LinkTag[] {
+  return [
+    { rel: 'canonical', href: pageUrl(settings, locale, path) },
+    ...locales.map((other) => ({
+      rel: 'alternate' as const,
+      hreflang: other,
+      href: pageUrl(settings, other, path),
+    })),
+    { rel: 'alternate', hreflang: 'x-default', href: pageUrl(settings, defaultLocale, path) },
+  ]
+}
+
+export interface LegalHeadInput {
+  settings: Settings
+  locale: string
+  path: Exclude<PagePath, ''>
+  title: string
+  description: string
+}
+
+// The head of the imprint and of the privacy page. Both are indexable, with their own addresses.
+export function buildLegalHead({ settings, locale, path, title, description }: LegalHeadInput) {
+  return {
+    htmlAttrs: { lang: locale },
+    title: `${title} | release-me`,
+    meta: [{ name: 'description', content: description }],
+    link: addressLinks(settings, locale, path),
+  }
+}
+
 export function buildHead(input: HeadInput) {
   const { settings, locale, title, description, image } = input
   const canonical = pageUrl(settings, locale)
@@ -45,15 +80,7 @@ export function buildHead(input: HeadInput) {
       { name: 'twitter:image', content: image.url },
     )
   }
-  const link: LinkTag[] = [
-    { rel: 'canonical', href: canonical },
-    ...locales.map((other) => ({
-      rel: 'alternate' as const,
-      hreflang: other,
-      href: pageUrl(settings, other),
-    })),
-    { rel: 'alternate', hreflang: 'x-default', href: pageUrl(settings, defaultLocale) },
-  ]
+  const link = addressLinks(settings, locale, '')
   const script = [{ type: 'application/ld+json' as const, innerHTML: structuredData(input) }]
   return { htmlAttrs: { lang: locale }, title, meta, link, script }
 }
@@ -104,15 +131,21 @@ export function robotsTxt(settings: Settings): string {
   return `${lines.join('\n')}\n`
 }
 
+// The sitemap lists every page of every locale, each with its alternates.
 export function sitemapXml(settings: Settings): string {
-  const alternates = [
-    ...locales.map(
-      (other) => `    <xhtml:link rel="alternate" hreflang="${other}" href="${pageUrl(settings, other)}"/>`,
-    ),
-    `    <xhtml:link rel="alternate" hreflang="x-default" href="${pageUrl(settings, defaultLocale)}"/>`,
-  ].join('\n')
-  const entries = locales
-    .map((locale) => `  <url>\n    <loc>${pageUrl(settings, locale)}</loc>\n${alternates}\n  </url>`)
+  const entries = pagePaths
+    .flatMap((path) => {
+      const alternates = [
+        ...locales.map(
+          (other) =>
+            `    <xhtml:link rel="alternate" hreflang="${other}" href="${pageUrl(settings, other, path)}"/>`,
+        ),
+        `    <xhtml:link rel="alternate" hreflang="x-default" href="${pageUrl(settings, defaultLocale, path)}"/>`,
+      ].join('\n')
+      return locales.map(
+        (locale) => `  <url>\n    <loc>${pageUrl(settings, locale, path)}</loc>\n${alternates}\n  </url>`,
+      )
+    })
     .join('\n')
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +

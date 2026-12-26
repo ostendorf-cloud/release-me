@@ -7,8 +7,7 @@
   },
   "preferences": {
     "languageCurrent": "Sprache: {name}",
-    "theme": "Darstellung",
-    "themeCurrent": "Darstellung: {name}"
+    "theme": "Darstellung"
   },
   "theme": {
     "system": "System",
@@ -167,11 +166,22 @@
     "legalLabel": "Rechtliches",
     "imprint": "Impressum",
     "privacy": "Datenschutz",
-    "newTab": "(öffnet in einem neuen Tab)"
+    "copyright": "© {year} release-me"
   },
   "error": {
     "title": "Diese Seite gibt es nicht",
     "text": "Die Adresse ist falsch, oder die Seite ist umgezogen.",
     "home": "Zur Startseite"
+  },
+  "imprint": {
+    "title": "Impressum",
+    "description": "Wer diese Installation der Website von release-me betreibt, mit Anschrift und Kontakt."
+  },
+  "privacy": {
+    "title": "Datenschutzerklärung",
+    "description": "Welche Daten diese Installation der Website von release-me verarbeitet, was dein Browser speichert und welche Rechte du hast."
+  },
+  "legal": {
+    "missing": "Der Betreiber dieser Installation hat keine Angaben hinterlegt."
   }
 }

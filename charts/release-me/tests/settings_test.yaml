@@ -36,23 +36,173 @@ tests:
             value: https://example.com/privacy
         documentIndex: 0
 
-  - it: sets no legal link on the documentation, whose manifest declares none
+  - it: passes the legal links to the documentation when set
     set:
       imprintUrl: https://example.com/imprint
       privacyUrl: https://example.com/privacy
     asserts:
-      - notContains:
+      - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: STATIC_SERVER_VAR_IMPRINT_URL
             value: https://example.com/imprint
         documentIndex: 1
-      - notContains:
+      - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: STATIC_SERVER_VAR_PRIVACY_URL
             value: https://example.com/privacy
         documentIndex: 1
+
+  - it: sets no legal link on the documentation when the addresses are empty
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_IMPRINT_URL
+          any: true
+        documentIndex: 1
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_URL
+          any: true
+        documentIndex: 1
+
+  - it: passes the operator to the landing page only
+    set:
+      operator.name: Erika Beispiel
+      operator.postalCode: "12345"
+      operator.vatId: DE000000000
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_NAME
+            value: Erika Beispiel
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE
+            value: "12345"
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_VAT_ID
+            value: DE000000000
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_NAME
+          any: true
+        documentIndex: 1
+
+  - it: sets no operator variable and no switch by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_NAME
+          any: true
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_EMAIL
+          any: true
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_OPERATOR_DATA_PROTECTION
+          any: true
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_SELF_HOSTING
+          any: true
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_HETZNER_HOSTING
+          any: true
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_CLOUDFLARE
+          any: true
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_HETZNER_MAIL
+          any: true
+        documentIndex: 0
+
+  - it: sets a switch to true when it is on
+    set:
+      privacySelfHosting: true
+      privacyHetznerHosting: true
+      privacyCloudflare: true
+      privacyHetznerMail: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_SELF_HOSTING
+            value: "true"
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_HETZNER_HOSTING
+            value: "true"
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_CLOUDFLARE
+            value: "true"
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_HETZNER_MAIL
+            value: "true"
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_CLOUDFLARE
+          any: true
+        documentIndex: 1
+
+  - it: sets no variable for a switch that is off
+    set:
+      privacyCloudflare: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_SERVER_VAR_PRIVACY_CLOUDFLARE
+          any: true
+        documentIndex: 0
+
+  - it: refuses an extra variable that the chart owns
+    set:
+      landing.extraEnv:
+        - name: STATIC_SERVER_VAR_OPERATOR_NAME
+          value: Erika Beispiel
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv: STATIC_SERVER_VAR_OPERATOR_NAME is set by the chart"
+        documentIndex: 0
 
   - it: builds the public address from host and path, with https when a TLS secret is named
     set:

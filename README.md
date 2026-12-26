@@ -99,4 +99,4 @@ The [first release](docs/01.getting-started/3.first-release.md) walks through `r
 
 ## 📄 License
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). The legal texts of the landing page are not part of it and are all rights reserved, see [NOTICE](NOTICE).

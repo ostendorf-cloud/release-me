@@ -11,7 +11,11 @@ const basePath = (process.env.NUXT_APP_BASE_URL ?? '').replace(/\/+$/, '')
 // docs folder at the root of the repository.
 export default defineNuxtConfig({
   appConfig: {
-    duxt: { logo: { src: `${basePath}/wordmark.svg`, srcDark: `${basePath}/wordmark-dark.svg` } },
+    duxt: {
+      logo: { src: `${basePath}/wordmark.svg`, srcDark: `${basePath}/wordmark-dark.svg` },
+      // The legal pages are hosted by the operator. An empty address shows no link.
+      legal: { imprint: process.env.IMPRINT_URL ?? '', privacyPolicy: process.env.PRIVACY_URL ?? '' },
+    },
   },
 
   compatibilityDate: '2026-12-01',
@@ -44,7 +48,8 @@ export default defineNuxtConfig({
   i18n: {
     defaultLocale: 'en-US',
     baseUrl: siteUrl,
-    detectBrowserLanguage: { fallbackLocale: 'en-US' },
+    // No cookie: the path carries the language, and the root address leads to a fixed page.
+    detectBrowserLanguage: false,
   },
 
   // Icons come from the bundle of the site, never from the Iconify API. The layer names the

@@ -125,7 +125,7 @@ seccompProfile:
 
 {{/* The variables the chart sets itself. extraEnv may not name one of them. */}}
 {{- define "release-me.ownedEnv" -}}
-STATIC_SERVER_LISTEN_ADDR STATIC_SERVER_PUBLIC_URL STATIC_SERVER_VAR_IMPRINT_URL STATIC_SERVER_VAR_PRIVACY_URL STATIC_SERVER_VAR_DOCS_URL STATIC_SERVER_VAR_REPOSITORY_URL STATIC_SERVER_METRICS_LISTEN_ADDR STATIC_SERVER_TLS_CERT_FILE STATIC_SERVER_TLS_KEY_FILE STATIC_SERVER_BEHIND_TLS_PROXY STATIC_SERVER_LOG_LEVEL STATIC_SERVER_DIR STATIC_SERVER_MANIFEST STATIC_SERVER_MODE
+STATIC_SERVER_LISTEN_ADDR STATIC_SERVER_PUBLIC_URL STATIC_SERVER_VAR_IMPRINT_URL STATIC_SERVER_VAR_PRIVACY_URL STATIC_SERVER_VAR_DOCS_URL STATIC_SERVER_VAR_REPOSITORY_URL STATIC_SERVER_VAR_PRIVACY_SELF_HOSTING STATIC_SERVER_VAR_PRIVACY_HETZNER_HOSTING STATIC_SERVER_VAR_PRIVACY_CLOUDFLARE STATIC_SERVER_VAR_PRIVACY_HETZNER_MAIL STATIC_SERVER_VAR_OPERATOR_NAME STATIC_SERVER_VAR_OPERATOR_STREET STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE STATIC_SERVER_VAR_OPERATOR_CITY STATIC_SERVER_VAR_OPERATOR_EMAIL STATIC_SERVER_VAR_OPERATOR_COUNTRY STATIC_SERVER_VAR_OPERATOR_PHONE STATIC_SERVER_VAR_OPERATOR_REPRESENTATIVE STATIC_SERVER_VAR_OPERATOR_REGISTER STATIC_SERVER_VAR_OPERATOR_VAT_ID STATIC_SERVER_VAR_OPERATOR_CONTENT_RESPONSIBLE STATIC_SERVER_VAR_OPERATOR_DATA_PROTECTION STATIC_SERVER_METRICS_LISTEN_ADDR STATIC_SERVER_TLS_CERT_FILE STATIC_SERVER_TLS_KEY_FILE STATIC_SERVER_BEHIND_TLS_PROXY STATIC_SERVER_LOG_LEVEL STATIC_SERVER_DIR STATIC_SERVER_MANIFEST STATIC_SERVER_MODE
 {{- end }}
 
 {{/* Fails when extraEnv names a variable that the chart owns, any other setting of the server
@@ -140,6 +140,23 @@ allowed unless the chart sets it. Argument: the list. */}}
 {{- end }}
 {{- end }}
 
+{{/* The variables of the legal pages of the landing page, only when set. The server reads any value
+of a switch as on, also "false", so a switch that is off sets no variable. Argument: the root. */}}
+{{- define "release-me.legalEnv" -}}
+{{- range $key := list "privacySelfHosting" "privacyHetznerHosting" "privacyCloudflare" "privacyHetznerMail" }}
+{{- if index $.Values $key }}
+- name: STATIC_SERVER_VAR_{{ $key | snakecase | upper }}
+  value: "true"
+{{- end }}
+{{- end }}
+{{- range $field := list "name" "street" "postalCode" "city" "email" "country" "phone" "representative" "register" "vatId" "contentResponsible" "dataProtection" }}
+{{- with index $.Values.operator $field }}
+- name: STATIC_SERVER_VAR_OPERATOR_{{ $field | snakecase | upper }}
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{/* The environment of the server container of a component, as the items of an env list.
 Argument: dict "root" . "component" "landing" "values" <component values> */}}
 {{- define "release-me.containerEnv" -}}
@@ -150,7 +167,7 @@ Argument: dict "root" . "component" "landing" "values" <component values> */}}
 - name: STATIC_SERVER_PUBLIC_URL
   value: {{ . | quote }}
 {{- end }}
-{{- /* The manifest of the documentation declares no variable, and the server refuses an undeclared one. The variables of the landing page are always set, also to an empty value: an empty value removes the link that the image has by default. */}}
+{{- /* The server refuses a variable that the manifest does not declare. The manifest of the landing page declares all below, the one of the documentation only the two legal addresses. The addresses of the landing page are always set, also to an empty value: an empty value removes the link that the image has by default. The documentation gets its two only when set, and so do the operator and the switches. */}}
 {{- if eq .component "landing" }}
 - name: STATIC_SERVER_VAR_IMPRINT_URL
   value: {{ .root.Values.imprintUrl | quote }}
@@ -160,6 +177,16 @@ Argument: dict "root" . "component" "landing" "values" <component values> */}}
   value: {{ include "release-me.docsUrl" .root | quote }}
 - name: STATIC_SERVER_VAR_REPOSITORY_URL
   value: {{ $values.repositoryUrl | quote }}
+{{- include "release-me.legalEnv" .root }}
+{{- else }}
+{{- with .root.Values.imprintUrl }}
+- name: STATIC_SERVER_VAR_IMPRINT_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .root.Values.privacyUrl }}
+- name: STATIC_SERVER_VAR_PRIVACY_URL
+  value: {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- if $values.metricsEnabled }}
 - name: STATIC_SERVER_METRICS_LISTEN_ADDR

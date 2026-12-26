@@ -18,10 +18,50 @@ testImage:
   # -- Digest of the test image. The default pins the tag. Renovate keeps all three values current.
   digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 
-# -- Address of the imprint, hosted by you. The landing page links it in its footer. Empty means no link.
+# -- Address of the imprint. Both sites link it in their footer. The landing page has such a page itself under `/imprint`. Empty means no link.
 imprintUrl: ""
-# -- Address of the privacy policy, hosted by you. Empty means no link.
+# -- Address of the privacy policy. Both sites link it. The landing page has such a page itself under `/privacy`. Empty means no link.
 privacyUrl: ""
+# -- The privacy page of the landing page says that you host the sites on your own hardware in Germany.
+privacySelfHosting: false
+# -- The privacy page says that the sites run on a server that you rent from Hetzner Online GmbH in Germany or Finland. It wins over `privacySelfHosting`.
+privacyHetznerHosting: false
+# -- The privacy page has the block about Cloudflare. Turn it on when the host name goes through the proxy of Cloudflare.
+privacyCloudflare: false
+# -- The privacy page says that your mail server runs on a server that you rent from Hetzner.
+privacyHetznerMail: false
+
+# The operator of the landing page: the person the imprint names and the controller of the privacy
+# policy. The legal pages show their text only when name, street, postal code, city and email are set.
+# Without them the pages show their title and one sentence. No value is required for the install. Each
+# value is plain ASCII text of at most 200 characters: letters, digits, space and
+# `- _ . , : @ / + ( ) ! ? # ~ *`, so write `ae`, `oe`, `ue` and `ss` for umlauts and `und` for `&`.
+# This is a rule of static-server, which writes them into the pages.
+operator:
+  # -- Name of the operator.
+  name: ""
+  # -- Street and number.
+  street: ""
+  # -- Postal code.
+  postalCode: ""
+  # -- City.
+  city: ""
+  # -- Email address. The legal pages link it.
+  email: ""
+  # -- Country. An empty value removes the line.
+  country: ""
+  # -- Phone number. An empty value removes the line.
+  phone: ""
+  # -- Representative. An empty value removes the line.
+  representative: ""
+  # -- Register entry. An empty value removes the section.
+  register: ""
+  # -- VAT identification number. An empty value removes the section.
+  vatId: ""
+  # -- Person responsible for the content in the sense of Section 18(2) MStV, when it is not the operator. An empty value removes the line.
+  contentResponsible: ""
+  # -- Contact for questions about data protection, shown in the privacy policy. An empty value removes the line.
+  dataProtection: ""
 
 # -- Create Ingresses for the components that have a host.
 ingressEnabled: false
