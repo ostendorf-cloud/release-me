@@ -7,8 +7,8 @@
   },
   "preferences": {
     "languageCurrent": "Sprache: {name}",
-    "theme": "Design",
-    "themeCurrent": "Design: {name}"
+    "theme": "Darstellung",
+    "themeCurrent": "Darstellung: {name}"
   },
   "theme": {
     "system": "System",
@@ -16,20 +16,20 @@
     "dark": "Dunkel"
   },
   "meta": {
-    "title": "release-me: ein Release-Pull-Request aus deiner Commit-Historie",
-    "description": "release-me liest die Commits seit dem letzten Tag und öffnet einen Release-Pull-Request mit Changelog und nächster Version. Nach dem Merge legt release-me Tag und Release an. GitHub und GitLab. Apache-2.0."
+    "title": "release-me: vom Commit zum fertigen Release",
+    "description": "release-me liest die Commits seit dem letzten Tag und öffnet einen Release-Pull-Request mit Changelog und nächster Version. Sobald du ihn mergst, legt release-me Tag und Release an. Für GitHub und GitLab, unter Apache-2.0."
   },
   "nav": {
     "label": "Hauptnavigation",
-    "home": "release-me, zum Anfang der Seite",
+    "home": "release-me, zum Seitenanfang",
     "docs": "Dokumentation",
-    "repository": "Quell-Repository auf GitHub"
+    "repository": "Repository mit dem Quellcode auf GitHub"
   },
   "hero": {
-    "title": "Ein Release-Pull-Request aus deiner Commit-Historie",
-    "lead": "release-me liest die Commits seit dem letzten Tag, schreibt pro Pull-Request einen Changelog-Eintrag und wählt die nächste Version aus Conventional Commits. Du mergst den Release-Pull-Request, und release-me legt Tag und Release an.",
-    "start": "Erstes Release machen",
-    "compare": "Mit anderen Tools vergleichen",
+    "title": "Vom Commit zum fertigen Release",
+    "lead": "release-me liest die Commits seit dem letzten Tag, schreibt für jeden Pull Request einen Eintrag in den Changelog und bestimmt die nächste Version nach Conventional Commits. Sobald du den Release-Pull-Request mergst, legt release-me Tag und Release an.",
+    "start": "Das erste Release anlegen",
+    "compare": "Tools vergleichen",
     "facts": {
       "forges": {
         "value": "2",
@@ -37,24 +37,24 @@
       },
       "binary": {
         "value": "1",
-        "label": "statisches Binary, keine Laufzeit"
+        "label": "statische Binärdatei ohne Laufzeitumgebung"
       },
       "license": {
         "value": "Apache-2.0",
-        "label": "Open-Source-Lizenz"
+        "label": "als Open-Source-Lizenz"
       }
     },
-    "pictureAlt": "Das Zeichen von release-me, ein Release-Tag mit einem Pfeil nach oben, neben der Überschrift: ein Release-Pull-Request aus deiner Commit-Historie"
+    "pictureAlt": "Das Zeichen von release-me, ein Release-Tag mit einem Pfeil nach oben, neben der Überschrift: Vom Commit zum fertigen Release"
   },
   "install": {
-    "label": "release-me installieren oder ausführen",
+    "label": "Installationsart",
     "snippet": "Snippet für {method}",
     "method": {
       "mise": "mise",
       "githubAction": "GitHub Action",
       "gitlabCi": "GitLab CI",
       "container": "Container-Image",
-      "binary": "Binary herunterladen"
+      "binary": "Binärdatei herunterladen"
     }
   },
   "code": {
@@ -62,100 +62,100 @@
     "copied": "Kopiert"
   },
   "how": {
-    "eyebrow": "So funktioniert es",
-    "title": "Vier Schritte vom Push zum Release",
-    "intro": "Bei jedem Push auf den Standardbranch erledigt release-me run die Schritte eins bis drei. Beim Merge folgt Schritt vier.",
+    "eyebrow": "Ablauf",
+    "title": "In vier Schritten vom Push zum Release",
+    "intro": "Bei jedem Push auf den Standard-Branch erledigt release-me run die ersten drei Schritte. Den vierten übernimmt es, wenn du mergst.",
     "step1": {
       "title": "Historie lesen",
-      "text": "Es liest die Commits seit dem letzten Tag. Ein Merge-Commit wird zu einem Eintrag, der Titel seines Pull-Requests zum Text."
+      "text": "release-me liest die Commits seit dem letzten Tag. Aus einem Merge-Commit wird ein Eintrag, dessen Text der Titel des zugehörigen Pull Requests ist."
     },
     "step2": {
-      "title": "Version wählen",
-      "text": "Ein feat erhöht die Minor-Version, ein fix die Patch-Version und ein Breaking Change die Major-Version."
+      "title": "Version bestimmen",
+      "text": "Bei einem feat steigt die Minor-Version, bei einem fix die Patch-Version und bei einem Breaking Change die Major-Version."
     },
     "step3": {
-      "title": "Pull-Request öffnen",
-      "text": "Er enthält den Changelog und die neue Version in den Dateien, die du angibst. Jeder Push aktualisiert ihn."
+      "title": "Pull Request öffnen",
+      "text": "Darin stehen der Changelog und die neue Version, eingetragen in die Dateien, die du angibst. Mit jedem Push wird der Pull Request aktualisiert."
     },
     "step4": {
       "title": "Mergen",
-      "text": "Du mergst den Pull-Request. release-me legt Tag und Release an."
+      "text": "Wenn du den Pull Request mergst, legt release-me Tag und Release an."
     }
   },
   "config": {
     "eyebrow": "Konfiguration",
     "title": "Eine Datei im Wurzelverzeichnis",
-    "intro": "Diese release-me.yaml legt die erste Version fest, macht aus einem Breaking Change einen Minor-Sprung, solange die Version unter 1.0.0 liegt, und benennt die Changelog-Datei.",
-    "commands": "Mit release-me check prüfst du Konfiguration, Labels und Token. release-me next gibt die nächste Version aus und schreibt nichts.",
-    "reference": "Alle Schlüssel lesen",
-    "fileLabel": "Die release-me.yaml aus der Anleitung für das erste Release"
+    "intro": "In dieser release-me.yaml stehen die erste Version und der Name der Changelog-Datei. Außerdem erhöht ein Breaking Change nur die Minor-Version, solange die Version unter 1.0.0 liegt.",
+    "commands": "Mit release-me check prüfst du Konfiguration, Labels und Token. release-me next zeigt dir die nächste Version, ohne etwas zu schreiben.",
+    "reference": "Alle Schlüssel ansehen",
+    "fileLabel": "Die release-me.yaml aus der Anleitung zum ersten Release"
   },
   "ci": {
     "eyebrow": "In deiner CI",
     "title": "Der Release-Job",
-    "intro": "Ein Job führt bei jedem Push auf den Standardbranch release-me run aus.",
+    "intro": "Bei jedem Push auf den Standard-Branch führt ein Job release-me run aus.",
     "label": "CI-System",
     "github": "GitHub Actions",
     "gitlab": "GitLab CI",
     "snippet": "Der Release-Job für {forge}",
-    "githubNote": "Der Job nutzt das Token einer GitHub App. Das Token des Workflows startet die Checks am Release-Pull-Request nicht, den release-me öffnet, das Token einer App schon.",
-    "gitlabNote": "Der Job braucht einen Project Access Token mit der Rolle Maintainer in einer maskierten CI/CD-Variable namens GITLAB_TOKEN. Mit diesem Token pusht er den Release-Branch.",
-    "githubGuide": "Release mit GitHub Actions",
-    "gitlabGuide": "Release mit GitLab",
+    "githubNote": "Der Job verwendet das Token einer GitHub App. Am Release-Pull-Request, den release-me öffnet, starten die Checks nämlich nur mit dem Token einer App, nicht mit dem des Workflows.",
+    "gitlabNote": "Der Job braucht ein Project Access Token mit der Rolle Maintainer, das du als maskierte CI/CD-Variable GITLAB_TOKEN hinterlegst. Mit diesem Token pusht er den Release-Branch.",
+    "githubGuide": "Releases mit GitHub Actions",
+    "gitlabGuide": "Releases mit GitLab",
     "migrate": "Von release-please wechseln"
   },
   "features": {
     "eyebrow": "Funktionen",
-    "title": "Was release-me tut",
+    "title": "Was release-me kann",
     "changelog": {
-      "title": "Ein Eintrag pro Pull-Request",
-      "text": "Der Changelog liest die Historie seit dem letzten Tag in einem von vier Modi: first-parent, squash, all oder nested."
+      "title": "Ein Eintrag pro Pull Request",
+      "text": "Für den Changelog liest release-me die Historie seit dem letzten Tag. Dafür stehen vier Modi zur Wahl: first-parent, squash, all und nested."
     },
     "version": {
       "title": "Versionen aus Conventional Commits",
-      "text": "Die Typen der Einträge bestimmen den Sprung. Ein Label am Release-Pull-Request macht den Lauf zum Pre-Release."
+      "text": "Wie weit die Version steigt, hängt von den Typen der Einträge ab. Mit einem Label am Release-Pull-Request wird daraus ein Pre-Release."
     },
     "components": {
       "title": "Komponenten für Monorepos",
-      "text": "Ordne Namen Pfaden zu. Jede Komponente bekommt einen eigenen Release-Pull-Request und eine eigene Version, oder alle teilen sich einen."
+      "text": "Du ordnest jedem Namen einen Pfad zu. Jede Komponente hat ihre eigene Version und ihren eigenen Release-Pull-Request, oder alle teilen sich beides."
     },
     "forges": {
       "title": "GitHub und GitLab",
-      "text": "Dieselben Befehle und dieselbe Konfiguration laufen auf beiden, auch auf selbst betriebenen GitLab-Instanzen."
+      "text": "Befehle und Konfiguration sind auf beiden gleich, auch auf einer selbst betriebenen GitLab-Instanz."
     },
     "dryRun": {
-      "title": "Trockenlauf",
-      "text": "Befehle, die schreiben, kennen einen Trockenlauf. Er gibt aus, was sich ändern würde, und legt nichts an, nicht einmal einen Branch."
+      "title": "Probelauf",
+      "text": "Befehle, die etwas ändern, kannst du zur Probe laufen lassen. Dann siehst du, was sich ändern würde, und es wird nichts angelegt, nicht einmal ein Branch."
     },
     "signed": {
       "title": "Signierte Releases",
-      "text": "Image und Prüfsummendatei tragen keyless Cosign-Signaturen. Das Image hat eine SBOM und Provenance, die Archive haben Build-Provenance."
+      "text": "Das Image und die Prüfsummendatei sind mit Cosign ohne eigenen Schlüssel (keyless) signiert. Zum Image gibt es eine SBOM und Provenance, zu den Archiven Build-Provenance."
     },
     "migrate": {
       "title": "Von release-please wechseln",
-      "text": "release-me migrate release-please gibt eine release-me.yaml für dein Setup aus. Es schreibt selbst keine Datei."
+      "text": "release-me migrate release-please gibt eine release-me.yaml aus, die zu deinem Setup passt. Dateien schreibt der Befehl nicht."
     },
     "skills": {
-      "title": "Skills für Coding-Agents",
-      "text": "Zwei Skills richten release-me in einem Repository ein oder holen es von release-please herüber."
+      "title": "Skills für Coding-Agenten",
+      "text": "Mit zwei Skills richtet ein Agent release-me in einem Repository ein oder stellt es von release-please um."
     },
-    "link": "So prüfst du ein Release"
+    "link": "Ein Release prüfen"
   },
   "compare": {
     "eyebrow": "Vergleich",
-    "title": "Was es von anderen Tools unterscheidet",
-    "text": "Die Dokumentation vergleicht release-me mit release-please, releaser-pleaser, bumpthis, semantic-release und Changesets: Forges, Betrieb, Monorepos, signierte Releases und Lizenzen. Jede Antwort hat eine Quelle, und die Seite nennt, wo ein anderes Tool besser passt.",
-    "link": "Den Vergleich lesen"
+    "title": "release-me und andere Tools",
+    "text": "In der Dokumentation steht release-me neben release-please, releaser-pleaser, bumpthis, semantic-release und Changesets, verglichen nach Forges, Betrieb, Monorepos, signierten Releases und Lizenzen. Zu jeder Antwort gehört eine Quelle, und du erfährst, wann ein anderes Tool besser passt.",
+    "link": "Zum Vergleich"
   },
   "license": {
     "eyebrow": "Lizenz",
     "title": "Open Source unter Apache-2.0",
-    "text": "release-me steht unter der Apache License 2.0. Quelltext, Prüfungen und Release-Workflows liegen im Repository.",
+    "text": "release-me steht unter der Apache License 2.0. Im Repository findest du den Quellcode, die Prüfungen und die Release-Workflows.",
     "reportTitle": "Eine Sicherheitslücke melden",
-    "reportText": "Nutze die private Schwachstellenmeldung des Repositorys auf GitHub oder schreibe an security{'@'}ostendorf.cloud. Eröffne bitte kein öffentliches Issue.",
+    "reportText": "Melde sie vertraulich über die Schwachstellenmeldung des Repositorys auf GitHub oder schreibe an security{'@'}ostendorf.cloud. Bitte eröffne dafür kein öffentliches Issue.",
     "reportPrivate": "Auf GitHub melden",
     "reportLink": "E-Mail senden",
-    "sourceLink": "Quelltext ansehen"
+    "sourceLink": "Quellcode ansehen"
   },
   "footer": {
     "label": "Fußzeile",
@@ -171,7 +171,7 @@
   },
   "error": {
     "title": "Diese Seite gibt es nicht",
-    "text": "Die Adresse stimmt nicht oder die Seite ist umgezogen.",
+    "text": "Die Adresse ist falsch, oder die Seite ist umgezogen.",
     "home": "Zur Startseite"
   }
 }
