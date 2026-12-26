@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.10.0](https://github.com/ostendorf-cloud/release-me/compare/v0.9.0...v0.10.0) (2026-12-26)
+
+### Features
+
+- take header, footer, language and legal pages from ui ([#309](https://github.com/ostendorf-cloud/release-me/pull/309))
+
+### Bug Fixes
+
+- **skills:** correct where an override block works on GitLab ([#306](https://github.com/ostendorf-cloud/release-me/pull/306))
+- sign only what was built and send a token only to its own host ([#303](https://github.com/ostendorf-cloud/release-me/pull/303))
+- propose no stale release, write nothing in a preview and keep to the right component ([#302](https://github.com/ostendorf-cloud/release-me/pull/302))
+- accept only the right tag and finish what a failed release left ([#300](https://github.com/ostendorf-cloud/release-me/pull/300))
+
 ## [v0.9.0](https://github.com/ostendorf-cloud/release-me/compare/v0.8.0...v0.9.0) (2026-12-23)
 
 ### Features
