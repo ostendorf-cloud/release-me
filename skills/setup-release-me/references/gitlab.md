@@ -34,8 +34,8 @@ A rule here replaces the GitHub rule of the same step in `SKILL.md`.
   both. If a custom `merge_commit_template` lacks one, say that entries lose their merge request,
   and ask the human to restore it.
 - With `ff` and squash `always`, say that an entry comes from the subject of the squash commit
-  and links no merge request, and that an override block works only in the commit body, not in
-  the merge request description.
+  and by default links no merge request, so an override block works neither in the merge request
+  description nor in the commit body.
 - The stop: after a fast-forward merge without squash, release-me cannot tag the merged release
   merge request. Ask the human to set squash to `always` or to change the merge method. Never
   change the setting. Write no file until it is settled.
