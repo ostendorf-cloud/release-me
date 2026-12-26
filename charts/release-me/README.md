@@ -99,7 +99,7 @@ helm install release-me oci://ghcr.io/ostendorf-cloud/charts/release-me \
 | operator.street | string | `""` | Street and number. |
 | operator.vatId | string | `""` | VAT identification number. An empty value removes the section. |
 | privacyCloudflare | bool | `false` | The privacy page has the block about Cloudflare. Turn it on when the host name goes through the proxy of Cloudflare. |
-| privacyHetznerHosting | bool | `false` | The privacy page says that the sites run on a server that you rent from Hetzner Online GmbH in Germany or Finland. It wins over `privacySelfHosting`. |
+| privacyHetznerHosting | bool | `false` | The privacy page says that the sites run on a server that you rent in the European Union. It wins over `privacySelfHosting`. |
 | privacyHetznerMail | bool | `false` | The privacy page says that your mail server runs on a server that you rent from Hetzner. |
 | privacySelfHosting | bool | `false` | The privacy page of the landing page says that you host the sites on your own hardware in Germany. |
 | privacyUrl | string | `""` | Address of the privacy policy. Both sites link it. The landing page has such a page itself under `/privacy`. Empty means no link. |
