@@ -129,6 +129,43 @@ knows, of the types that take a comment. A symlink to a source file is covered b
 - `tests/test_script_check_license.py` and `tests/test_script_license_files.py` run both
   directions on scratch repositories. A wrong header fails. A swapped `LICENSE` fails.
 
+## German terms
+
+German texts use these terms. A literal value such as `github-release-draft` or `release-me-notes`
+never changes. Where a term is missing, follow the German landing page of windkraft, then the
+German files of the skill `writing`, then the landing page of this repository, then the docs.
+
+- pull request: der Pull Request, der Release-Pull-Request, der Pull-Request-Titel (not
+  "Pull-Request" on its own)
+- default branch: der Standard-Branch (not "Standardbranch", "Default-Branch")
+- base branch: der Basis-Branch
+- history: die Historie, die Commit-Historie (not "Verlauf")
+- token: das Token (not "der Token")
+- binary: die Binärdatei (not "das Binary")
+- dry run: der Probelauf, "zur Probe laufen lassen" (not "Trockenlauf")
+- bump: der Versionssprung, "die Version erhöhen" (not "der Bump")
+- pre-release: das Pre-Release (not "Pre-release")
+- release notes: die Release-Notizen, the block stays der Notes-Block (not "Release-Notes")
+- commit message: die Commit-Nachricht (not "Commit-Message")
+- body of a pull request: die Beschreibung des Pull Requests (not "der Body")
+- repository root: das Wurzelverzeichnis (not "Stammverzeichnis")
+- source code: der Quellcode (not "Quelltext")
+- create a tag or a release: anlegen
+- to log: "ins Log schreiben", "im Log steht" (not "loggen")
+- theme (switch): die Darstellung (not "Design")
+- draft: der Draft (not "Entwurf")
+- forge: die Forge
+- component: die Komponente
+- family: die Familie
+- changelog: der Changelog (not "das Changelog")
+- footer: der Footer
+- label: das Label
+- check: der Check
+- landing page: die Landingpage
+- site: die Website
+- coding agent: der Coding-Agent, die Coding-Agenten (not "Coding-Agents")
+- checksum file: die Prüfsummendatei (not "Checksummen-Datei")
+
 ## Git
 
 - A pull request lands in the default branch as one squash commit. Its subject is the pull
