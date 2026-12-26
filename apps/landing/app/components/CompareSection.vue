@@ -20,9 +20,9 @@ const links = useSiteLinks()
         :title="t('compare.title')"
         :intro="t('compare.text')"
       />
-      <div v-if="links.compare" :data-ss-any="links.compare" class="mt-8">
+      <div v-for="href in oneOrNone(links.compare)" :key="href" :data-ss-any="href" class="mt-8">
         <UiButton as-child size="lg">
-          <a :href="links.compare">{{ t('compare.link') }}<ArrowRight aria-hidden="true" /></a>
+          <a :href="href">{{ t('compare.link') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
       </div>
     </div>

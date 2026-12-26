@@ -35,3 +35,10 @@ export function useSiteLinks() {
     }
   })
 }
+
+// A link as a list of one or no address, for v-for. A component renders a link this way and not with
+// v-if: the file server removes the element of an empty address from the prerendered page, and Vue
+// expects a comment where a v-if renders nothing, so hydration would fail.
+export function oneOrNone(address: string | null): string[] {
+  return address ? [address] : []
+}

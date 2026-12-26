@@ -23,9 +23,9 @@ const fileName = 'release-me.yaml'
           :intro="t('config.intro')"
         />
         <p class="mt-4 text-muted-foreground">{{ t('config.commands') }}</p>
-        <div v-if="links.configuration" :data-ss-any="links.configuration" class="mt-8">
+        <div v-for="href in oneOrNone(links.configuration)" :key="href" :data-ss-any="href" class="mt-8">
           <UiButton as-child variant="outline" size="sm">
-            <a :href="links.configuration">{{ t('config.reference') }}<ArrowRight aria-hidden="true" /></a>
+            <a :href="href">{{ t('config.reference') }}<ArrowRight aria-hidden="true" /></a>
           </UiButton>
         </div>
       </div>

@@ -19,9 +19,9 @@ const links = useSiteLinks()
           :title="t('license.title')"
           :intro="t('license.text')"
         />
-        <div v-if="links.repository" :data-ss-any="links.repository" class="mt-8">
+        <div v-for="href in oneOrNone(links.repository)" :key="href" :data-ss-any="href" class="mt-8">
           <UiButton as-child variant="outline">
-            <a :href="links.repository"><GithubMark />{{ t('license.sourceLink') }}</a>
+            <a :href="href"><GithubMark />{{ t('license.sourceLink') }}</a>
           </UiButton>
         </div>
       </div>
@@ -29,8 +29,8 @@ const links = useSiteLinks()
         <h3 class="text-lg leading-snug font-semibold">{{ t('license.reportTitle') }}</h3>
         <p class="text-muted-foreground">{{ t('license.reportText') }}</p>
         <div class="flex flex-wrap gap-3">
-          <UiButton v-if="links.security" as-child variant="outline" size="sm">
-            <a :href="links.security">{{ t('license.reportPrivate') }}</a>
+          <UiButton v-for="href in oneOrNone(links.security)" :key="href" as-child variant="outline" size="sm">
+            <a :href="href">{{ t('license.reportPrivate') }}</a>
           </UiButton>
           <UiButton as-child variant="outline" size="sm">
             <a href="mailto:security@ostendorf.cloud"><Mail aria-hidden="true" />{{ t('license.reportLink') }}</a>

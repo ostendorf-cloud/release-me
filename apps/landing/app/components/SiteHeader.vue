@@ -22,10 +22,9 @@ const languageLabel = computed(() =>
   }),
 )
 
-// Lists of one or no address, not v-if: the file server removes the element of an empty address, and
-// Vue expects a comment where a v-if renders nothing.
-const docs = computed(() => (links.value.docs ? [links.value.docs] : []))
-const repository = computed(() => (links.value.repository ? [links.value.repository] : []))
+// Lists, not v-if: see oneOrNone.
+const docs = computed(() => oneOrNone(links.value.docs))
+const repository = computed(() => oneOrNone(links.value.repository))
 </script>
 
 <template>
@@ -47,27 +46,34 @@ const repository = computed(() => (links.value.repository ? [links.value.reposit
         {{ t('app.name') }}
       </span>
     </template>
-    <!-- On a phone the link wraps below the name, like the pages of the shared header. -->
-    <nav
-      v-for="href in docs"
-      :key="href"
-      :data-ss-any="href"
-      :aria-label="t('nav.label')"
-      class="order-last basis-full text-sm sm:order-none sm:basis-auto"
-    >
-      <a
-        :href="href"
-        class="inline-flex items-center gap-1.5 rounded-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    <!-- Each of the two slots holds an element that is always there. Vue treats a slot with nothing
+         but an empty list as empty and renders no list, while the prerendered page has one. The
+         wrapper has no box of its own. -->
+    <div class="contents">
+      <!-- On a phone the link wraps below the name, like the pages of the shared header. -->
+      <nav
+        v-for="href in docs"
+        :key="href"
+        :data-ss-any="href"
+        :aria-label="t('nav.label')"
+        class="order-last basis-full text-sm sm:order-none sm:basis-auto"
       >
-        <BookOpenText class="size-4" aria-hidden="true" />{{ t('nav.docs') }}
-      </a>
-    </nav>
-    <template #controls>
-      <UiButton v-for="href in repository" :key="href" as-child variant="ghost" size="icon">
-        <a :href="href" :aria-label="t('nav.repository')" :title="t('nav.repository')">
-          <GithubMark />
+        <a
+          :href="href"
+          class="inline-flex items-center gap-1.5 rounded-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <BookOpenText class="size-4" aria-hidden="true" />{{ t('nav.docs') }}
         </a>
-      </UiButton>
+      </nav>
+    </div>
+    <template #controls>
+      <div class="contents">
+        <UiButton v-for="href in repository" :key="href" as-child variant="ghost" size="icon">
+          <a :href="href" :aria-label="t('nav.repository')" :title="t('nav.repository')">
+            <GithubMark />
+          </a>
+        </UiButton>
+      </div>
     </template>
   </CustomSiteHeader>
 </template>

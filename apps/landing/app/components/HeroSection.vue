@@ -22,11 +22,11 @@ const facts = [
         {{ t('hero.lead') }}
       </p>
       <div class="mt-9 flex flex-wrap items-center justify-center gap-3">
-        <UiButton v-if="links.start" as-child size="lg">
-          <a :href="links.start">{{ t('hero.start') }}<ArrowRight aria-hidden="true" /></a>
+        <UiButton v-for="href in oneOrNone(links.start)" :key="href" as-child size="lg">
+          <a :href="href">{{ t('hero.start') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
-        <UiButton v-if="links.compare" as-child size="lg" variant="outline">
-          <a :href="links.compare" :data-ss-any="links.compare"><Scale aria-hidden="true" />{{ t('hero.compare') }}</a>
+        <UiButton v-for="href in oneOrNone(links.compare)" :key="href" as-child size="lg" variant="outline">
+          <a :href="href" :data-ss-any="href"><Scale aria-hidden="true" />{{ t('hero.compare') }}</a>
         </UiButton>
       </div>
     </div>
