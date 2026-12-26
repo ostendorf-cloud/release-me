@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.10.1](https://github.com/ostendorf-cloud/release-me/compare/v0.10.0...v0.10.1) (2026-12-26)
+
+### Bug Fixes
+
+- **landing:** omit the provider name from the hosting text ([#311](https://github.com/ostendorf-cloud/release-me/pull/311))
+
 ## [v0.10.0](https://github.com/ostendorf-cloud/release-me/compare/v0.9.0...v0.10.0) (2026-12-26)
 
 ### Features
