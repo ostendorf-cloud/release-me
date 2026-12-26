@@ -24,7 +24,7 @@ imprintUrl: ""
 privacyUrl: ""
 # -- The privacy page of the landing page says that you host the sites on your own hardware in Germany.
 privacySelfHosting: false
-# -- The privacy page says that the sites run on a server that you rent from Hetzner Online GmbH in Germany or Finland. It wins over `privacySelfHosting`.
+# -- The privacy page says that the sites run on a server that you rent in the European Union. It wins over `privacySelfHosting`.
 privacyHetznerHosting: false
 # -- The privacy page has the block about Cloudflare. Turn it on when the host name goes through the proxy of Cloudflare.
 privacyCloudflare: false
