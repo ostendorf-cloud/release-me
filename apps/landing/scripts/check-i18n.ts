@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import {
   compareLocales,
   findFixedText,
+  findCopyIssues,
   findUndefinedKeys,
   findUnused,
   findUsage,
@@ -56,6 +57,14 @@ const findings: Finding[] = [
   ),
   ...findUnused(sourceKeys, findUsage(sources, sourceKeys)),
 ]
+for (const locale of locales) {
+  for (const [key, value] of Object.entries(locale.messages)) {
+    findings.push(...findCopyIssues(`${locale.name}.${key}`, value))
+  }
+}
+for (const file of await walk(join(root, 'content'))) {
+  findings.push(...findCopyIssues(relative(root, file), await readFile(file, 'utf8'), true))
+}
 const defined = new Set(sourceKeys)
 codeFiles.forEach((file, index) => {
   const text = sources[index] ?? ''
@@ -65,6 +74,7 @@ codeFiles.forEach((file, index) => {
 })
 
 const titles: Record<FindingKind, string> = {
+  copy: 'Old product name or developer instructions',
   missing: 'Missing key',
   unknown: 'Key not in the source locale',
   empty: 'Empty text',

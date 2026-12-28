@@ -6,6 +6,7 @@ import {
   compareLocales,
   findCalledKeys,
   findFixedText,
+  findCopyIssues,
   findUndefinedKeys,
   findUnused,
   findUsage,
@@ -185,5 +186,42 @@ describe('findFixedText', () => {
 
   it('allows marks without letters', () => {
     expect(findFixedText('A.vue', wrap('<p>#{{ n }} · {{ m }}</p>'))).toEqual([])
+  })
+})
+
+describe('visitor-facing copy', () => {
+  it.each([
+    'release-me opens a pull request.',
+    'Install release-me.',
+    'Use release-me.yaml with release-me!',
+    'See https://github.com/ostendorf-cloud/release-me for release-me.',
+    'Install with mise.',
+    'Run Task.',
+    'Build from source.',
+    'Aus dem Quellcode kompilieren.',
+    'Mit Task selbst bauen.',
+    'Aus den Quellen bauen.',
+    'Use `release-me run` with release-me.',
+    'release-me run is a command.',
+  ])('reports the key and text of %s', (text) => {
+    expect(findCopyIssues('en-US.hero', text)).toEqual([{ kind: 'copy', where: 'en-US.hero', detail: text }])
+  })
+
+  it.each(['mise use ubi:ostendorf-cloud/release-me', 'task setup', 'go build ./cmd/release-me', 'release-me check # release-me.'])('checks snippet lines including comments in %s', (line) => {
+    expect(findCopyIssues('content/example.txt', 'release-me next\n' + line, true)).toEqual([
+      { kind: 'copy', where: 'content/example.txt', detail: line },
+    ])
+  })
+
+  it.each([
+    'Release Me reads release-me.yaml.',
+    '{product} opens pull requests.',
+    'Run `release-me run`.',
+    'https://github.com/ostendorf-cloud/release-me',
+    'ghcr.io/ostendorf-cloud/release-me:<version>',
+    'Use `release-me version` to check.',
+    'promises and multitasking',
+  ])('accepts %s', (text) => {
+    expect(findCopyIssues('hero', text)).toEqual([])
   })
 })
