@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: release-me
-description: The landing page and the documentation of release-me, served by static-server.
+description: The landing page and the documentation of Release Me, served by static-server.
 type: application
 # The release sets version and appVersion to the release version.
 version: 0.10.1
