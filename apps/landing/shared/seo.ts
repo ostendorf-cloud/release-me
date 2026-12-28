@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { defaultLocale, locales, pageUrl, type Settings } from './settings'
+import { product, defaultLocale, locales, pageUrl, type Settings } from './settings'
 
 // The head of a page and the two files for search engines. Pure functions, so tests can read them.
 
@@ -47,7 +47,7 @@ export interface LegalHeadInput {
 export function buildLegalHead({ settings, locale, path, title, description }: LegalHeadInput) {
   return {
     htmlAttrs: { lang: locale },
-    title: `${title} | release-me`,
+    title: `${title} | ${product}`,
     meta: [{ name: 'description', content: description }],
     link: addressLinks(settings, locale, path),
   }
@@ -59,7 +59,7 @@ export function buildHead(input: HeadInput) {
   const meta = [
     { name: 'description', content: description },
     { property: 'og:type', content: 'website' },
-    { property: 'og:site_name', content: 'release-me' },
+    { property: 'og:site_name', content: product },
     { property: 'og:title', content: title },
     { property: 'og:description', content: description },
     { property: 'og:url', content: canonical },
@@ -102,14 +102,14 @@ export function structuredData(input: HeadInput): string {
       '@type': 'WebSite',
       // One entity for each language: the address and the language differ, so the identifier does too.
       '@id': `${page}#website`,
-      name: 'release-me',
+      name: product,
       url: page,
       inLanguage: locale,
     },
     {
       '@type': 'SoftwareApplication',
       '@id': `${page}#software`,
-      name: 'release-me',
+      name: product,
       headline: title,
       description,
       url: page,

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
+const product = 'Release Me'
+
 // Everything the theme shows is data. The pages come from the docs folder at the root of the
 // repository, German pages from docs/de. The files of the logo are set in nuxt.config.ts.
 export default defineAppConfig({
   duxt: {
-    title: 'release-me',
-    organization: { name: 'release-me', url: 'https://release-me.dev' },
-    logo: { alt: 'release-me' },
+    title: product,
+    organization: { name: product, url: 'https://release-me.dev' },
+    logo: { alt: product },
     locales: ['en-US', 'de-DE'],
     sourceOptions: { defaultLocale: 'en-US' },
     sources: [

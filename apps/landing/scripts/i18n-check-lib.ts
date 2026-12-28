@@ -16,6 +16,7 @@ export type FindingKind =
   | 'undefined-key'
   | 'family'
   | 'fixed-text'
+  | 'copy'
 
 export interface Finding {
   kind: FindingKind
@@ -135,7 +136,7 @@ export function findUnused(keys: string[], usage: Usage): Finding[] {
 export function findCalledKeys(source: string): string[] {
   const keys = new Set<string>()
   const call = /(?:\$t|(?<![\w$.])(?:t|te|tm|rt|messageKey))\(\s*(['"`])([^'"`$\\\n]+)\1/g
-  const entry = /\blabelKey:\s*(['"`])([^'"`$\\\n]+)\1/g
+  const entry = /(?:\blabelKey:\s*|\bkeypath=)(['"`])([^'"`$\\\n]+)\1/g
   for (const pattern of [call, entry]) {
     for (const match of source.matchAll(pattern)) keys.add(match[2] ?? '')
   }
@@ -254,5 +255,28 @@ export function findFixedText(file: string, source: string): Finding[] {
     for (const child of node.children ?? []) visit(child)
   }
   visit(root)
+  return findings
+}
+
+// Remove individual technical references, leaving captions and trailing comments in scope.
+const address = /\b(?:https?:\/\/|ghcr\.io\/)[^\s<>"'`]+|\bostendorf-cloud\/(?:tap\/)?release-me\b/g
+const filename = /\brelease-me(?:\.ya?ml|_[\w.${}-]+\.(?:txt|tar\.gz))\b/g
+const executable = /^release-me(?=\s+(?:check|next|run|pr|release|changelog|migrate|version|--version)\b)/
+const prohibited = [
+  /\b(?:release-me|mise|task|taskfile)\b/i,
+  /\b(?:go\s+(?:build|install)|make\s+build|from (?:the )?source(?: code)?|source[- ]builds?)\b/i,
+  /\b(?:aus (?:dem )?quell(?:code|text)|aus (?:den )?quellen|selbst (?:bauen|kompilieren)|quell(?:code|text) (?:bauen|kompilieren))\b/i,
+]
+
+export function findCopyIssues(where: string, text: string, snippet = false): Finding[] {
+  const findings: Finding[] = []
+  for (const line of text.split('\n')) {
+    let prose = line.replace(address, '').replace(filename, '')
+    prose = prose.replace(/`([^`]+)`/g, (_, code: string) => code.replace(executable, ''))
+    if (snippet) {
+      prose = prose.trimStart().replace(executable, '').replace(/^tar -xzf "\$\{archive\}" release-me\b/, '')
+    }
+    if (prohibited.some((rule) => rule.test(prose))) findings.push({ kind: 'copy', where, detail: line })
+  }
   return findings
 }

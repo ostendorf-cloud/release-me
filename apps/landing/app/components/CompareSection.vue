@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { product } from '../../shared/settings'
 import { ArrowRight, Scale } from '@lucide/vue'
 
 // The comparison with other tools is a table in the documentation. This section says what it
@@ -17,8 +18,8 @@ const links = useSiteLinks()
         id="compare-title"
         :eyebrow="t('compare.eyebrow')"
         :icon="Scale"
-        :title="t('compare.title')"
-        :intro="t('compare.text')"
+        :title="t('compare.title', { product })"
+        :intro="t('compare.text', { product })"
       />
       <div v-for="href in oneOrNone(links.compare)" :key="href" :data-ss-any="href" class="mt-8">
         <UiButton as-child size="lg">

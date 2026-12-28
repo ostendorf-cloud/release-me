@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { commands } from '../commands'
+import { product } from '../../shared/settings'
 import { ArrowRight, Rocket } from '@lucide/vue'
 import { ciForges, ciSnippets, useInstallChoice, type CiForge } from '../composables/useInstallChoice'
 
@@ -10,7 +12,7 @@ const links = useSiteLinks()
 const { ci, chooseCi } = useInstallChoice()
 
 const names: Record<CiForge, string> = { github: 'ci.github', gitlab: 'ci.gitlab' }
-const note = computed(() => (ci.value === 'github' ? t('ci.githubNote') : t('ci.gitlabNote')))
+const note = computed(() => (ci.value === 'github' ? t('ci.githubNote', { product }) : t('ci.gitlabNote')))
 
 function onChange(value: unknown) {
   const next = ciForges.find((item) => item === value)
@@ -29,8 +31,11 @@ function onChange(value: unknown) {
           :eyebrow="t('ci.eyebrow')"
           :icon="Rocket"
           :title="t('ci.title')"
-          :intro="t('ci.intro')"
-        />
+        >
+          <i18n-t keypath="ci.intro" scope="global">
+            <template #run><code>{{ commands.run }}</code></template>
+          </i18n-t>
+        </SectionHeading>
         <p class="mt-4 text-muted-foreground">{{ note }}</p>
         <div class="mt-8 flex flex-wrap gap-3">
           <UiButton v-for="href in oneOrNone(ci === 'github' ? links.github : null)" :key="href" as-child variant="outline" size="sm">

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { product } from '../../shared/settings'
 import { operatorPlaceholders } from '#ui/operator'
 import { buildLegalHead } from '../../shared/seo'
 
@@ -14,7 +15,7 @@ useHead(() =>
     locale: locale.value,
     path: '/imprint',
     title: t('imprint.title'),
-    description: t('imprint.description'),
+    description: t('imprint.description', { product }),
   }),
 )
 </script>

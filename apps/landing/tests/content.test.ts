@@ -48,9 +48,9 @@ describe('the content of the page', () => {
       expect(fencedBlocks(page, 'sh')).toContain(read('../content/binary.txt'))
     })
 
-    it(`shows the mise command of the install page (${language})`, () => {
+    it(`shows the Homebrew command of the install page (${language})`, () => {
       const page = read(`${base}/01.getting-started/2.install.md`)
-      expect(fencedBlocks(page, 'sh')).toContain('mise use ubi:ostendorf-cloud/release-me\n')
+      expect(fencedBlocks(page, 'sh')).toContain(read('../content/quick-start.txt').split('\n')[0] + '\n')
     })
   }
 

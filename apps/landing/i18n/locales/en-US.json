@@ -1,7 +1,4 @@
 {
-  "app": {
-    "name": "release-me"
-  },
   "a11y": {
     "skip": "Skip to the content"
   },
@@ -15,18 +12,18 @@
     "dark": "Dark"
   },
   "meta": {
-    "title": "release-me: a release pull request from your commit history",
-    "description": "release-me reads the commits since the last tag and opens a release pull request with the changelog and the next version. Merge it and release-me creates the tag and the release. GitHub and GitLab. Apache-2.0."
+    "title": "{product}: a release pull request from your commit history",
+    "description": "{product} reads the commits since the last tag and opens a release pull request with the changelog and the next version. Merge it and {product} creates the tag and the release. GitHub and GitLab. Apache-2.0."
   },
   "nav": {
     "label": "Main",
-    "home": "release-me, to the top of the page",
+    "home": "{product}, to the top of the page",
     "docs": "Documentation",
     "repository": "Source repository on GitHub"
   },
   "hero": {
     "title": "A release pull request from your commit history",
-    "lead": "release-me reads the commits since the last tag, writes one changelog entry per pull request and picks the next version from Conventional Commits. You merge the release pull request, and release-me creates the tag and the release.",
+    "lead": "{product} reads the commits since the last tag, writes one changelog entry per pull request and picks the next version from Conventional Commits. You merge the release pull request, and {product} creates the tag and the release.",
     "start": "Make your first release",
     "compare": "Compare with other tools",
     "facts": {
@@ -43,13 +40,13 @@
         "label": "open source license"
       }
     },
-    "pictureAlt": "The release-me mark, a release tag with an arrow that points up, next to the headline: a release pull request from your commit history"
+    "pictureAlt": "The {product} mark, a release tag with an arrow that points up, next to the headline: a release pull request from your commit history"
   },
   "install": {
-    "label": "Install or run release-me",
+    "label": "Install or run {product}",
     "snippet": "Snippet for {method}",
     "method": {
-      "mise": "mise",
+      "homebrew": "Homebrew",
       "githubAction": "GitHub Action",
       "gitlabCi": "GitLab CI",
       "container": "Container image",
@@ -63,10 +60,10 @@
   "how": {
     "eyebrow": "How it works",
     "title": "Four steps from push to release",
-    "intro": "On every push to the default branch, release-me run does steps one to three. When you merge, it does step four.",
+    "intro": "On every push to the default branch, {run} does steps one to three. When you merge, it does step four.",
     "step1": {
       "title": "Read the history",
-      "text": "It reads the commits since the last tag. A merge commit becomes one entry, and the title of its pull request becomes the text."
+      "text": "{product} reads the commits since the last tag. A merge commit becomes one entry, and the title of its pull request becomes the text."
     },
     "step2": {
       "title": "Pick the version",
@@ -78,26 +75,26 @@
     },
     "step4": {
       "title": "Merge",
-      "text": "You merge the pull request. release-me creates the tag and the release."
+      "text": "You merge the pull request. {product} creates the tag and the release."
     }
   },
   "config": {
     "eyebrow": "Configuration",
     "title": "One file in the repository root",
     "intro": "This release-me.yaml sets the first version, turns a breaking change into a minor bump while the version is below 1.0.0 and names the changelog file.",
-    "commands": "Run release-me check to test the configuration, the labels and the token. release-me next prints the next version and writes nothing.",
+    "commands": "Run {check} to test the configuration, the labels and the token. {next} prints the next version and writes nothing.",
     "reference": "Read every key",
     "fileLabel": "The release-me.yaml of the first release guide"
   },
   "ci": {
     "eyebrow": "In your CI",
     "title": "The release job",
-    "intro": "One job runs release-me run on every push to the default branch.",
+    "intro": "One job runs {run} on every push to the default branch.",
     "label": "CI system",
     "github": "GitHub Actions",
     "gitlab": "GitLab CI",
     "snippet": "The release job for {forge}",
-    "githubNote": "The job uses the token of a GitHub App. The token of the workflow cannot start the checks on the release pull request that release-me opens, the token of an App can.",
+    "githubNote": "The job uses the token of a GitHub App. The token of the workflow cannot start the checks on the release pull request that {product} opens, the token of an App can.",
     "gitlabNote": "The job needs a project access token with the Maintainer role in a masked CI/CD variable named GITLAB_TOKEN. It pushes the release branch with that token.",
     "githubGuide": "Release with GitHub Actions",
     "gitlabGuide": "Release with GitLab",
@@ -105,10 +102,10 @@
   },
   "features": {
     "eyebrow": "Features",
-    "title": "What release-me does",
+    "title": "What {product} does",
     "changelog": {
       "title": "One entry per pull request",
-      "text": "The changelog reads the history since the last tag in one of four modes: first-parent, squash, all or nested."
+      "text": "{product} reads the history since the last tag in one of four modes: first-parent, squash, all or nested."
     },
     "version": {
       "title": "Versions from Conventional Commits",
@@ -132,24 +129,24 @@
     },
     "migrate": {
       "title": "Migrate from release-please",
-      "text": "release-me migrate release-please prints a release-me.yaml for your setup. It writes no file itself."
+      "text": "{migrate} prints a release-me.yaml for your setup. It writes no file itself."
     },
     "skills": {
       "title": "Skills for coding agents",
-      "text": "Two skills set up release-me in a repository or move it away from release-please."
+      "text": "Two skills set up {product} in a repository or move it away from release-please."
     },
     "link": "How to verify a release"
   },
   "compare": {
     "eyebrow": "Comparison",
-    "title": "How it differs from other tools",
-    "text": "The documentation compares release-me with release-please, releaser-pleaser, bumpthis, semantic-release and Changesets: forges, how each runs, monorepos, signed releases and licenses. Every answer has a source, and the page says where another tool fits better.",
+    "title": "{product} and other tools",
+    "text": "The documentation compares {product} with release-please, releaser-pleaser, bumpthis, semantic-release and Changesets: forges, how each runs, monorepos, signed releases and licenses. Every answer has a source, and the page says where another tool fits better.",
     "link": "Read the comparison"
   },
   "license": {
     "eyebrow": "License",
     "title": "Open source under Apache-2.0",
-    "text": "release-me is licensed under the Apache License 2.0. The source, the checks and the release workflows are in the repository.",
+    "text": "{product} is licensed under the Apache License 2.0. The source, the checks and the release workflows are in the repository.",
     "reportTitle": "Report a vulnerability",
     "reportText": "Use the private vulnerability reporting of the repository on GitHub, or write to security{'@'}ostendorf.cloud. Please do not open a public issue.",
     "reportPrivate": "Report on GitHub",
@@ -166,7 +163,7 @@
     "legalLabel": "Legal",
     "imprint": "Imprint",
     "privacy": "Privacy",
-    "copyright": "© {year} release-me"
+    "copyright": "© {year} {product}"
   },
   "error": {
     "title": "This page does not exist",
@@ -175,11 +172,11 @@
   },
   "imprint": {
     "title": "Imprint",
-    "description": "Who runs this installation of the release-me site, with address and contact."
+    "description": "Who runs this installation of the {product} site, with address and contact."
   },
   "privacy": {
     "title": "Privacy policy",
-    "description": "Which data this installation of the release-me site processes, what your browser stores and which rights you have."
+    "description": "Which data this installation of the {product} site processes, what your browser stores and which rights you have."
   },
   "legal": {
     "missing": "The operator of this installation has not entered any details."

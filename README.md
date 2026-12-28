@@ -4,7 +4,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/wordmark-dark.svg">
-    <img src=".github/assets/wordmark.svg" alt="release-me" height="48">
+    <img src=".github/assets/wordmark.svg" alt="Release Me" height="48">
   </picture>
 </h1>
 
@@ -23,19 +23,19 @@
 
 ## ✨ What it is
 
-release-me reads the commit history since the last tag and writes one changelog entry per pull request. It takes the next version from Conventional Commits, opens a release pull request with the changelog, and creates the tag and the release when you merge that pull request. It runs on github.com and GitLab, self hosted GitLab instances included.
+Release Me reads the commit history since the last tag and writes one changelog entry per pull request. It takes the next version from Conventional Commits, opens a release pull request with the changelog, and creates the tag and the release when you merge that pull request. It runs on github.com and GitLab, self hosted GitLab instances included.
 
-## 🎯 Why release-me
+## 🎯 Why Release Me
 
 - By default it reads the first parent history. A merge commit is one entry, and the title of its pull request is the text. [Changelog modes](docs/03.concepts/1.changelog-modes.md) lists the other three.
 - One configuration and one forge interface serve GitHub and GitLab. The GitHub Action and the GitLab job template run the same commands.
 - The tool is one static binary, so the runner needs no Node.js. Every release has Cosign signatures, an SBOM and provenance, see [Verify a release](docs/02.guides/6.verify-a-release.md).
 - A label on the release pull request makes a run a pre-release (`alpha`, `beta`, `rc` or your own). Several components in one repository release by path.
 
-The [comparison](docs/03.concepts/4.compared-with-other-tools.md) sets release-me next to release-please, releaser-pleaser, bumpthis, semantic-release and Changesets, with a source for each answer and the date it was checked. Another tool fits better in these cases:
+The [comparison](docs/03.concepts/4.compared-with-other-tools.md) sets Release Me next to release-please, releaser-pleaser, bumpthis, semantic-release and Changesets, with a source for each answer and the date it was checked. Another tool fits better in these cases:
 
-- You use Gitea, Forgejo or Bitbucket Cloud. release-me supports GitHub and GitLab only.
-- The same tool has to publish packages to a registry. release-me creates the tag and the release and stops there.
+- You use Gitea, Forgejo or Bitbucket Cloud. Release Me supports GitHub and GitLab only.
+- The same tool has to publish packages to a registry. Release Me creates the tag and the release and stops there.
 - You want releases straight from CI without a release pull request, as semantic-release does.
 - Authors describe each change in a file of the pull request, as Changesets does.
 
@@ -44,14 +44,14 @@ The [comparison](docs/03.concepts/4.compared-with-other-tools.md) sets release-m
 - A Git repository on GitHub or GitLab, with Conventional Commit titles on the pull requests you merge.
 - A `release-me.yaml` at the repository root.
 - A token for the forge in `GITHUB_TOKEN`, or in `GITLAB_TOKEN` for GitLab.
-- Git 2.31 or newer on the machine that runs release-me.
+- Git 2.31 or newer on the machine that runs Release Me.
 
 ## 🚀 Quick start
 
-Install the binary with [mise](https://mise.jdx.dev), then check the setup and print the next version:
+Install the binary with Homebrew, then check the setup and print the next version:
 
 ```sh
-mise use ubi:ostendorf-cloud/release-me
+brew install ostendorf-cloud/tap/release-me
 release-me check     # configuration, labels and token
 release-me next      # next version, nothing written
 ```
@@ -95,7 +95,7 @@ The [first release](docs/01.getting-started/3.first-release.md) walks through `r
 
 ## 🤝 Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build release-me, run the checks and propose a change.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build Release Me, run the checks and propose a change.
 
 ## 📄 License
 

@@ -1,7 +1,4 @@
 {
-  "app": {
-    "name": "release-me"
-  },
   "a11y": {
     "skip": "Zum Inhalt springen"
   },
@@ -15,18 +12,18 @@
     "dark": "Dunkel"
   },
   "meta": {
-    "title": "release-me: von der Commit-Historie zum Release-Pull-Request",
-    "description": "release-me liest die Commits seit dem letzten Tag und öffnet einen Release-Pull-Request mit Changelog und nächster Version. Sobald du ihn mergst, legt release-me Tag und Release an. Für GitHub und GitLab, unter Apache-2.0."
+    "title": "{product}: von der Commit-Historie zum Release-Pull-Request",
+    "description": "{product} liest die Commits seit dem letzten Tag und öffnet einen Release-Pull-Request mit Changelog und nächster Version. Sobald du ihn mergst, legt {product} Tag und Release an. Für GitHub und GitLab, unter Apache-2.0."
   },
   "nav": {
     "label": "Hauptnavigation",
-    "home": "release-me, zum Seitenanfang",
+    "home": "{product}, zum Seitenanfang",
     "docs": "Dokumentation",
     "repository": "Repository mit dem Quellcode auf GitHub"
   },
   "hero": {
     "title": "Von der Commit-Historie zum Release-Pull-Request",
-    "lead": "release-me liest die Commits seit dem letzten Tag, schreibt für jeden Pull Request einen Eintrag in den Changelog und bestimmt die nächste Version nach Conventional Commits. Sobald du den Release-Pull-Request mergst, legt release-me Tag und Release an.",
+    "lead": "{product} liest die Commits seit dem letzten Tag, schreibt für jeden Pull Request einen Eintrag in den Changelog und bestimmt die nächste Version nach Conventional Commits. Sobald du den Release-Pull-Request mergst, legt {product} Tag und Release an.",
     "start": "Das erste Release anlegen",
     "compare": "Tools vergleichen",
     "facts": {
@@ -43,13 +40,13 @@
         "label": "Open-Source-Lizenz"
       }
     },
-    "pictureAlt": "Das Zeichen von release-me, ein Release-Tag mit einem Pfeil nach oben, neben der Überschrift: Von der Commit-Historie zum Release-Pull-Request"
+    "pictureAlt": "Das Zeichen von {product}, ein Release-Tag mit einem Pfeil nach oben, neben der Überschrift: Von der Commit-Historie zum Release-Pull-Request"
   },
   "install": {
-    "label": "release-me installieren oder ausführen",
+    "label": "{product} installieren oder ausführen",
     "snippet": "Snippet für {method}",
     "method": {
-      "mise": "mise",
+      "homebrew": "Homebrew",
       "githubAction": "GitHub Action",
       "gitlabCi": "GitLab CI",
       "container": "Container-Image",
@@ -63,10 +60,10 @@
   "how": {
     "eyebrow": "Ablauf",
     "title": "In vier Schritten vom Push zum Release",
-    "intro": "Bei jedem Push auf den Standard-Branch erledigt release-me run die ersten drei Schritte. Den vierten übernimmt es, wenn du mergst.",
+    "intro": "Bei jedem Push auf den Standard-Branch erledigt {run} die ersten drei Schritte. Den vierten übernimmt es, wenn du mergst.",
     "step1": {
       "title": "Historie lesen",
-      "text": "release-me liest die Commits seit dem letzten Tag. Aus einem Merge-Commit wird ein Eintrag, dessen Text der Titel des zugehörigen Pull Requests ist."
+      "text": "{product} liest die Commits seit dem letzten Tag. Aus einem Merge-Commit wird ein Eintrag, dessen Text der Titel des zugehörigen Pull Requests ist."
     },
     "step2": {
       "title": "Version bestimmen",
@@ -78,26 +75,26 @@
     },
     "step4": {
       "title": "Mergen",
-      "text": "Wenn du den Pull Request mergst, legt release-me Tag und Release an."
+      "text": "Wenn du den Pull Request mergst, legt {product} Tag und Release an."
     }
   },
   "config": {
     "eyebrow": "Konfiguration",
     "title": "Eine Datei im Wurzelverzeichnis",
     "intro": "In dieser release-me.yaml stehen die erste Version und der Name der Changelog-Datei. Außerdem erhöht ein Breaking Change nur die Minor-Version, solange die Version unter 1.0.0 liegt.",
-    "commands": "Mit release-me check prüfst du Konfiguration, Labels und Token. release-me next zeigt dir die nächste Version, ohne etwas zu schreiben.",
+    "commands": "Mit {check} prüfst du Konfiguration, Labels und Token. {next} zeigt dir die nächste Version, ohne etwas zu schreiben.",
     "reference": "Alle Schlüssel ansehen",
     "fileLabel": "Die release-me.yaml aus der Anleitung zum ersten Release"
   },
   "ci": {
     "eyebrow": "In deiner CI",
     "title": "Der Release-Job",
-    "intro": "Bei jedem Push auf den Standard-Branch führt ein Job release-me run aus.",
+    "intro": "Bei jedem Push auf den Standard-Branch führt ein Job {run} aus.",
     "label": "CI-System",
     "github": "GitHub Actions",
     "gitlab": "GitLab CI",
     "snippet": "Der Release-Job für {forge}",
-    "githubNote": "Der Job verwendet das Token einer GitHub App. Am Release-Pull-Request, den release-me öffnet, starten die Checks nämlich nur mit dem Token einer App, nicht mit dem des Workflows.",
+    "githubNote": "Der Job verwendet das Token einer GitHub App. Am Release-Pull-Request, den {product} öffnet, starten die Checks nämlich nur mit dem Token einer App, nicht mit dem des Workflows.",
     "gitlabNote": "Der Job braucht ein Project Access Token mit der Rolle Maintainer, das du als maskierte CI/CD-Variable GITLAB_TOKEN hinterlegst. Mit diesem Token pusht er den Release-Branch.",
     "githubGuide": "Releases mit GitHub Actions",
     "gitlabGuide": "Releases mit GitLab",
@@ -105,10 +102,10 @@
   },
   "features": {
     "eyebrow": "Funktionen",
-    "title": "Was release-me kann",
+    "title": "Was {product} kann",
     "changelog": {
       "title": "Ein Eintrag pro Pull Request",
-      "text": "Für den Changelog liest release-me die Historie seit dem letzten Tag. Dafür stehen vier Modi zur Wahl: first-parent, squash, all und nested."
+      "text": "Für den Changelog liest {product} die Historie seit dem letzten Tag. Dafür stehen vier Modi zur Wahl: first-parent, squash, all und nested."
     },
     "version": {
       "title": "Versionen aus Conventional Commits",
@@ -132,24 +129,24 @@
     },
     "migrate": {
       "title": "Von release-please wechseln",
-      "text": "release-me migrate release-please gibt eine release-me.yaml aus, die zu deinem Setup passt. Dateien schreibt der Befehl nicht."
+      "text": "{migrate} gibt eine release-me.yaml aus, die zu deinem Setup passt. Dateien schreibt der Befehl nicht."
     },
     "skills": {
       "title": "Skills für Coding-Agenten",
-      "text": "Mit zwei Skills richtet ein Agent release-me in einem Repository ein oder stellt es von release-please um."
+      "text": "Mit zwei Skills richtet ein Agent {product} in einem Repository ein oder stellt es von release-please um."
     },
     "link": "Ein Release prüfen"
   },
   "compare": {
     "eyebrow": "Vergleich",
-    "title": "release-me und andere Tools",
-    "text": "Die Dokumentation vergleicht release-me mit release-please, releaser-pleaser, bumpthis, semantic-release und Changesets nach Forges, Betrieb, Monorepos, signierten Releases und Lizenzen. Zu jeder Antwort gehört eine Quelle, und du erfährst, wann ein anderes Tool besser passt.",
+    "title": "{product} und andere Tools",
+    "text": "Die Dokumentation vergleicht {product} mit release-please, releaser-pleaser, bumpthis, semantic-release und Changesets nach Forges, Betrieb, Monorepos, signierten Releases und Lizenzen. Zu jeder Antwort gehört eine Quelle, und du erfährst, wann ein anderes Tool besser passt.",
     "link": "Zum Vergleich"
   },
   "license": {
     "eyebrow": "Lizenz",
     "title": "Open Source unter Apache-2.0",
-    "text": "release-me steht unter der Apache License 2.0. Im Repository findest du den Quellcode, die Checks und die Release-Workflows.",
+    "text": "{product} steht unter der Apache License 2.0. Im Repository findest du den Quellcode, die Checks und die Release-Workflows.",
     "reportTitle": "Eine Sicherheitslücke melden",
     "reportText": "Nutze dafür die vertrauliche Schwachstellenmeldung des Repositorys auf GitHub oder schreibe an security{'@'}ostendorf.cloud. Bitte eröffne kein öffentliches Issue.",
     "reportPrivate": "Auf GitHub melden",
@@ -166,7 +163,7 @@
     "legalLabel": "Rechtliches",
     "imprint": "Impressum",
     "privacy": "Datenschutz",
-    "copyright": "© {year} release-me"
+    "copyright": "© {year} {product}"
   },
   "error": {
     "title": "Diese Seite gibt es nicht",
@@ -175,11 +172,11 @@
   },
   "imprint": {
     "title": "Impressum",
-    "description": "Wer diese Installation der Website von release-me betreibt, mit Anschrift und Kontakt."
+    "description": "Wer diese Installation der Website von {product} betreibt, mit Anschrift und Kontakt."
   },
   "privacy": {
     "title": "Datenschutzerklärung",
-    "description": "Welche Daten diese Installation der Website von release-me verarbeitet, was dein Browser speichert und welche Rechte du hast."
+    "description": "Welche Daten diese Installation der Website von {product} verarbeitet, was dein Browser speichert und welche Rechte du hast."
   },
   "legal": {
     "missing": "Der Betreiber dieser Installation hat keine Angaben hinterlegt."

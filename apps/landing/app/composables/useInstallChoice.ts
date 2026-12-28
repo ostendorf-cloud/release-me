@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import mise from '../../content/quick-start.txt?raw'
+import homebrew from '../../content/quick-start.txt?raw'
 import githubAction from '../../content/workflow.yaml?raw'
 import gitlabCi from '../../content/gitlab.yaml?raw'
 import container from '../../content/container.txt?raw'
@@ -9,14 +9,14 @@ import binary from '../../content/binary.txt?raw'
 // How a visitor installs or runs release-me. The choice in the hero and the CI example below it
 // follow each other, and the page remembers the choice in this browser. Every snippet is the text of
 // the documentation or the README: tests/content.test.ts compares them.
-export const installMethods = ['mise', 'github-action', 'gitlab-ci', 'container', 'binary'] as const
+export const installMethods = ['homebrew', 'github-action', 'gitlab-ci', 'container', 'binary'] as const
 export type InstallMethod = (typeof installMethods)[number]
 
 export const ciForges = ['github', 'gitlab'] as const
 export type CiForge = (typeof ciForges)[number]
 
 export const snippets: Record<InstallMethod, string> = {
-  mise,
+  homebrew,
   'github-action': githubAction,
   'gitlab-ci': gitlabCi,
   container,
@@ -37,7 +37,7 @@ function isForge(value: unknown): value is CiForge {
 }
 
 export function useInstallChoice() {
-  const method = useState<InstallMethod>('install-method', () => 'mise')
+  const method = useState<InstallMethod>('install-method', () => 'homebrew')
   const ci = useState<CiForge>('install-ci', () => 'github')
   const restored = useState<boolean>('install-restored', () => false)
 

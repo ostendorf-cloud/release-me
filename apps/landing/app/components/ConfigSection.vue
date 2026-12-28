@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { commands } from '../commands'
 import { ArrowRight, FileCog } from '@lucide/vue'
 import config from '../../content/release-me.yaml?raw'
 
@@ -22,7 +23,10 @@ const fileName = 'release-me.yaml'
           :title="t('config.title')"
           :intro="t('config.intro')"
         />
-        <p class="mt-4 text-muted-foreground">{{ t('config.commands') }}</p>
+        <i18n-t keypath="config.commands" scope="global" tag="p" class="mt-4 text-muted-foreground">
+          <template #check><code>{{ commands.check }}</code></template>
+          <template #next><code>{{ commands.next }}</code></template>
+        </i18n-t>
         <div v-for="href in oneOrNone(links.configuration)" :key="href" :data-ss-any="href" class="mt-8">
           <UiButton as-child variant="outline" size="sm">
             <a :href="href">{{ t('config.reference') }}<ArrowRight aria-hidden="true" /></a>
