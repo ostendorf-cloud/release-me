@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { commands } from '../commands'
+import { product } from '../../shared/settings'
 import { Route } from '@lucide/vue'
 
 // The four steps from the commit history to a release.
@@ -20,8 +22,11 @@ const steps = [
       :eyebrow="t('how.eyebrow')"
       :icon="Route"
       :title="t('how.title')"
-      :intro="t('how.intro')"
-    />
+    >
+      <i18n-t keypath="how.intro" scope="global">
+        <template #run><code>{{ commands.run }}</code></template>
+      </i18n-t>
+    </SectionHeading>
     <ol class="mx-auto mt-14 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
       <li v-for="(step, index) in steps" :key="step.title">
         <div class="flex h-full flex-col gap-3 rounded-xl border bg-card/80 p-6">
@@ -32,7 +37,7 @@ const steps = [
             {{ index + 1 }}
           </span>
           <h3 class="text-lg leading-snug font-semibold">{{ t(step.title) }}</h3>
-          <p class="text-muted-foreground">{{ t(step.text) }}</p>
+          <p class="text-muted-foreground">{{ t(step.text, { product }) }}</p>
         </div>
       </li>
     </ol>

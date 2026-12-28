@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { commands } from '../commands'
+import { product } from '../../shared/settings'
 import { ArrowRight, Bot, Boxes, FileText, GitPullRequest, Hash, Server, ShieldCheck, ArrowRightLeft, FlaskConical } from '@lucide/vue'
 
 // What release-me does, one fact for each card. The documentation has the detail. The keys are
@@ -25,7 +27,7 @@ const items = [
       id="features"
       :eyebrow="t('features.eyebrow')"
       :icon="GitPullRequest"
-      :title="t('features.title')"
+      :title="t('features.title', { product })"
     />
     <ul class="mx-auto mt-14 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
       <li v-for="item in items" :key="item.title">
@@ -36,7 +38,12 @@ const items = [
             </span>
             <UiCardTitle class="text-lg leading-snug">{{ t(item.title) }}</UiCardTitle>
           </UiCardHeader>
-          <UiCardContent class="text-muted-foreground">{{ t(item.text) }}</UiCardContent>
+          <UiCardContent class="text-muted-foreground">
+            <i18n-t v-if="item.text === 'features.migrate.text'" keypath="features.migrate.text" scope="global">
+              <template #migrate><code>{{ commands.migrate }}</code></template>
+            </i18n-t>
+            <template v-else>{{ t(item.text, { product }) }}</template>
+          </UiCardContent>
         </UiCard>
       </li>
     </ul>

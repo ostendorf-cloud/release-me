@@ -11,7 +11,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
-import { locales } from '../shared/settings.ts'
+import { locales, product } from '../shared/settings.ts'
 import { ogHeight, ogName, ogWidth } from '../shared/og.ts'
 
 const outDir = fileURLToPath(new URL('../public/og', import.meta.url))
@@ -66,7 +66,7 @@ function svg(title: string, commands: string[]): string {
 <rect width="${ogWidth}" height="${ogHeight}" fill="url(#a)"/>
 <rect width="${ogWidth}" height="${ogHeight}" fill="url(#b)"/>
 <g fill="${accent}" transform="translate(72 52) scale(2.5)"><path fill-rule="evenodd" d="${markPath}"/></g>
-<text x="148" y="98" font-size="34" font-weight="700" fill="${accent}">release-me</text>
+<text x="148" y="98" font-size="34" font-weight="700" fill="${accent}">${escape(product)}</text>
 ${titleLines}
 <rect x="72" y="408" width="1056" height="166" rx="16" fill="${panel}"/>
 ${code}

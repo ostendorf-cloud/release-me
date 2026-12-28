@@ -30,6 +30,6 @@ withDefaults(
     <h2 :id="id" class="mt-3 text-3xl font-semibold tracking-tighter text-balance sm:text-4xl">
       {{ title }}
     </h2>
-    <p v-if="intro" class="mt-4 text-lg text-muted-foreground text-pretty">{{ intro }}</p>
+    <p v-if="intro || $slots.default" class="mt-4 text-lg text-muted-foreground text-pretty"><slot>{{ intro }}</slot></p>
   </div>
 </template>

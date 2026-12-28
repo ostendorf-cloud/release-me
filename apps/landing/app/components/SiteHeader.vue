@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { product } from '../../shared/settings'
 import { BookOpenText } from '@lucide/vue'
 
 // The header of the UI library with the name on the left, the documentation next to it, and the
@@ -31,7 +32,7 @@ const repository = computed(() => oneOrNone(links.value.repository))
   <CustomSiteHeader
     v-model="choice"
     :home-to="localePath('/')"
-    :home-label="t('nav.home')"
+    :home-label="t('nav.home', { product })"
     :nav-label="t('nav.label')"
     :locales="languages"
     :language-label="languageLabel"
@@ -43,7 +44,7 @@ const repository = computed(() => oneOrNone(links.value.repository))
     <template #logo>
       <span class="flex items-center gap-2">
         <BrandMark />
-        {{ t('app.name') }}
+        {{ product }}
       </span>
     </template>
     <!-- Each of the two slots holds an element that is always there. Vue treats a slot with nothing

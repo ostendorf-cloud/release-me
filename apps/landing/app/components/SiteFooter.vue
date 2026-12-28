@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { product } from '../../shared/settings'
 // The footer of the UI library. The imprint and the privacy policy are the pages the settings of the
 // running image name, and they are absent otherwise.
 const { t } = useI18n()
@@ -16,7 +17,7 @@ const projectLinks = computed(() =>
 
 <template>
   <CustomSiteFooter
-    :copyright="t('footer.copyright', { year })"
+    :copyright="t('footer.copyright', { year, product })"
     :repository-url="links.repository ?? ''"
     :docs-url="links.docs ?? ''"
     :imprint-url="links.imprint ?? ''"
@@ -31,7 +32,7 @@ const projectLinks = computed(() =>
   >
     <span class="flex items-center gap-2 text-base font-semibold text-foreground">
       <BrandMark />
-      {{ t('app.name') }}
+      {{ product }}
     </span>
     <p>{{ t('footer.license') }}</p>
   </CustomSiteFooter>

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { product } from '../../shared/settings'
 import {
   cloudflarePlaceholder,
   hetznerHostingPlaceholder,
@@ -23,7 +24,7 @@ useHead(() =>
     locale: locale.value,
     path: '/privacy',
     title: t('privacy.title'),
-    description: t('privacy.description'),
+    description: t('privacy.description', { product }),
   }),
 )
 </script>

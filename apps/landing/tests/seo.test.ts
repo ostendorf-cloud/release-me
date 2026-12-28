@@ -27,6 +27,7 @@ describe('buildHead', () => {
     const head = buildHead(input)
     expect(head.htmlAttrs).toEqual({ lang: 'de-DE' })
     expect(head.title).toBe('Titel')
+    expect(head.meta).toContainEqual({ property: 'og:site_name', content: 'Release Me' })
     expect(head.meta).toContainEqual({ name: 'description', content: 'Beschreibung' })
     expect(head.meta).toContainEqual({ property: 'og:locale', content: 'de_DE' })
     expect(head.meta).toContainEqual({ property: 'og:locale:alternate', content: 'en_US' })
@@ -58,12 +59,13 @@ describe('structured data', () => {
     const [site, software] = data['@graph']
     expect(site).toMatchObject({
       '@type': 'WebSite',
+      name: 'Release Me',
       url: 'https://example.com/de-DE',
       inLanguage: 'de-DE',
     })
     expect(software).toMatchObject({
       '@type': 'SoftwareApplication',
-      name: 'release-me',
+      name: 'Release Me',
       description: 'Beschreibung',
       url: 'https://example.com/de-DE',
       image: image.url,
@@ -146,7 +148,7 @@ describe('buildLegalHead', () => {
   })
 
   it('has its own title and may be indexed', () => {
-    expect(head.title).toBe('Impressum | release-me')
+    expect(head.title).toBe('Impressum | Release Me')
     expect(head.meta).toEqual([{ name: 'description', content: 'Beschreibung' }])
   })
 })
@@ -157,7 +159,7 @@ describe('startPageFor', () => {
   it.each(['', '/imprint', '/privacy'] as const)(
     'links both languages below the base path for the path "%s" and is not indexed',
     (path) => {
-      const page = startPageFor(below, 'release-me', path)
+      const page = startPageFor(below, 'Release Me', path)
       expect(page).toContain(`<a href="/site/en-US${path}" lang="en-US">English</a>`)
       expect(page).toContain(`<a href="/site/de-DE${path}" lang="de-DE">Deutsch</a>`)
       expect(page).toContain(`hreflang="x-default" href="https://example.com/site/en-US${path}"`)
