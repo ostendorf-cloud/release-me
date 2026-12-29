@@ -26,6 +26,7 @@ import contextlib
 import json
 import os
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -43,11 +44,6 @@ CHART = ROOT / "charts" / "release-me"
 K3S_IMAGE = (
     "rancher/k3s:v1.37.4-k3s1@sha256:"
     "df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a"
-)
-# The image of the probe pod. It is the test image of the chart, so the engine pulls one image.
-TEST_IMAGE = (
-    "curlimages/curl:8.24.0@sha256:"
-    "7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 )
 NAMESPACE = "release-me"
 RELEASE = "site"
@@ -331,6 +327,51 @@ def break_service_command(component: str) -> list[str]:
     ]  # fmt: skip
 
 
+def test_image_of(values: str) -> str:
+    """Read the chart's flat testImage mapping, including its required default pin."""
+    part = r"[a-z0-9]+(?:(?:[.]|__?|-+)[a-z0-9]+)*"
+    patterns = {
+        "repository": rf"(?:{part}:[0-9]+/)?{part}(?:/{part})*",
+        "tag": r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}",
+        "digest": r"sha256:[0-9a-f]{64}",
+    }
+    fields: dict[str, str] = {}
+    start = 0
+    previous = ""
+    for number, line in enumerate(values.splitlines(), 1):
+        line = re.sub(r"\s+#.*$", "", line).rstrip()
+        if not line or line.startswith("#"):
+            continue
+        if not start:
+            if line == "testImage:":
+                start = number
+            continue
+        if not line.startswith(" "):
+            break
+        if line.startswith("   ") and previous in patterns:
+            raise ValueError(
+                f"{number}: unexpected continuation of testImage.{previous}"
+            )
+        key, _, raw = line[2:].partition(":")
+        previous = key
+        if not line.startswith("  ") or key not in patterns:
+            continue
+        if key in fields:
+            raise ValueError(f"{number}: duplicate testImage.{key}")
+        value = raw.strip()
+        if value.startswith(("'", '"')) and value.endswith(value[0]):
+            value = value[1:-1]
+        if not raw.startswith((" ", "\t")) or not re.fullmatch(patterns[key], value):
+            raise ValueError(f"{number}: invalid testImage.{key}")
+        fields[key] = value
+    if not start:
+        raise ValueError("missing testImage block")
+    for key in patterns:
+        if key not in fields:
+            raise ValueError(f"{start}: missing testImage.{key}")
+    return f"{fields['repository']}:{fields['tag']}@{fields['digest']}"
+
+
 def policy_probe_command(image: str) -> list[str]:
     """A pod of the namespace `default` that requests the site port, which the policy allows,
     and the metrics port, which only the namespace `monitoring` may reach."""
@@ -402,14 +443,14 @@ def helm_test() -> None:
         raise
 
 
-def check_policy() -> list[str]:
+def check_policy(image: str) -> list[str]:
     """The policy lets a pod of another namespace reach the site port and not the metrics port.
     Then the chart is upgraded with the hardening off and tested again."""
     values, _ = LAYOUTS["one-host"]
     run(install_command(values))
     findings: list[str] = []
     try:
-        run(policy_probe_command(TEST_IMAGE))
+        run(policy_probe_command(image))
         wait, logs, delete = probe_output_commands()
         try:
             run(wait)
@@ -468,6 +509,15 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", default="podman")
     args = parser.parse_args(argv)
+    values = CHART / "values.yaml"
+    try:
+        probe_image = test_image_of(values.read_text(encoding="utf-8"))
+    except OSError as error:
+        print(f"{values}: cannot read testImage: {error.strerror}", file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print(f"{values}: {error}", file=sys.stderr)
+        return 1
     engine = args.engine
     for command in build_commands(engine):
         run(command)
@@ -491,7 +541,7 @@ def main(argv: Sequence[str]) -> int:
                     run(command)
             for layout in LAYOUTS:
                 findings += check_layout(layout)
-            findings += check_policy()
+            findings += check_policy(probe_image)
             findings += check_negative()
     except RuntimeError:
         logs = run([engine, "logs", "--tail", "40", name], check=False)

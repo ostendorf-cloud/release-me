@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of the pure parts of the chart install check."""
 
-import re
+import io
+import os
 import sys
+import tempfile
 import tomllib
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -144,9 +148,107 @@ class Cluster(unittest.TestCase):
         )
 
 
+class ProbeImage(unittest.TestCase):
+    def setUp(self) -> None:
+        chart = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.values = chart / "values.yaml"
+        self.enterContext(patch.object(chart_install, "CHART", chart))
+        self.enterContext(patch.dict(os.environ))
+        self.enterContext(patch.object(chart_install, "free_port", return_value=6443))
+        self.enterContext(patch.object(chart_install, "retry", return_value=""))
+        self.enterContext(patch.object(chart_install, "check_layout", return_value=[]))
+        self.enterContext(
+            patch.object(chart_install, "check_negative", return_value=[])
+        )
+        self.enterContext(patch.object(chart_install, "settle_after_upgrade"))
+        self.run_command = self.enterContext(
+            patch.object(chart_install, "run", return_value="open\nblocked")
+        )
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def test_tag_and_digest_edits_reach_both_requests_in_one_pod(self) -> None:
+        for engine in ("docker", "podman"):
+            for tag, digest in (
+                ("8.1", "a" * 64),
+                ("8.1", "b" * 64),
+                ("8.2", "a" * 64),
+            ):
+                with self.subTest(engine=engine, tag=tag, digest=digest):
+                    self.values.write_text(
+                        "testImage: # Helm test pod\n"
+                        "  repository: registry.example.org/tools/curl\n"
+                        "  # The release tag\n"
+                        f"  tag: '{tag}' # pinned below\n"
+                        f'  digest: "sha256:{digest}"\n'
+                        "image:\n  tag: latest\n",
+                        encoding="utf-8",
+                    )
+                    self.run_command.reset_mock()
+                    self.assertEqual(chart_install.main(["--engine", engine]), 0)
+                    [pod] = [
+                        call.args[0]
+                        for call in self.run_command.call_args_list
+                        if call.args[0][:2] == ["kubectl", "run"]
+                    ]
+                    self.assertEqual(
+                        pod[pod.index("--image") + 1],
+                        f"registry.example.org/tools/curl:{tag}@sha256:{digest}",
+                    )
+                    self.assertIn(":3000/healthz", pod[-1])
+                    self.assertIn(":9091/metrics", pod[-1])
+
+    def test_invalid_pins_stop_before_build(self) -> None:
+        digest = "sha256:" + "a" * 64
+        fields = {"repository": "curlimages/curl", "tag": "8.1", "digest": digest}
+        cases = {
+            "repository": ["bad path", "curl//curl", "curl@sha256:abc", "curl:old"],
+            "tag": ["8.1 extra", "8.1\n    extra", "'8.1'junk", "8.1@other", '"8.1'],
+            "digest": [
+                digest[:-1],
+                digest + "a",
+                digest[:-1] + "g",
+                digest[7:],
+                "sha256:" + digest,
+                f'"{digest}" extra',
+                digest + "#junk",
+            ],
+        }
+        self.assert_invalid("image:\n  tag: latest\n", "testImage")
+        for field, invalid in cases.items():
+            for value in (None, "", '""', *invalid):
+                with self.subTest(field=field, value=value):
+                    lines = ["image:", f"  {field}: {fields[field]}", "testImage:"]
+                    for key, valid in fields.items():
+                        if key != field:
+                            lines.append(f"  {key}: {valid}")
+                        elif value is not None:
+                            lines.append(f"  {field}: {value}")
+                    lines.extend(["other:", f"  {field}: {fields[field]}"])
+                    self.assert_invalid("\n".join(lines), field)
+        self.assert_invalid(
+            f"testImage:\n  repository: curl\n  tag: latest\n  nested:\n    digest: {digest}",
+            "digest",
+        )
+
+    def assert_invalid(self, values: str, field: str) -> None:
+        self.values.write_text(values, encoding="utf-8")
+        self.assert_failure(field)
+
+    def test_missing_values_stop_before_build(self) -> None:
+        self.assert_failure("values.yaml")
+
+    def assert_failure(self, field: str) -> None:
+        with redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(chart_install.main([]), 1)
+        [message] = errors.getvalue().splitlines()
+        self.assertIn(str(self.values), message)
+        self.assertIn(field, message)
+        self.run_command.assert_not_called()
+
+
 class Probe(unittest.TestCase):
     def test_the_probe_runs_in_another_namespace_against_the_metrics_port(self) -> None:
-        command = chart_install.policy_probe_command(chart_install.TEST_IMAGE)
+        command = chart_install.policy_probe_command("curlimages/curl:latest")
         self.assertEqual(command[command.index("--namespace") + 1], "default")
         script = command[-1]
         self.assertIn(chart_install.service_name("landing") + "-metrics", script)
@@ -160,21 +262,8 @@ class Probe(unittest.TestCase):
         metrics_request = script.split("; ")[1]
         self.assertNotIn("--fail", metrics_request)
 
-    def test_the_test_image_of_the_probe_is_the_test_image_of_the_chart(self) -> None:
-        values = (chart_install.CHART / "values.yaml").read_text()
-        block = values[values.index("\ntestImage:") :]
-        fields = {}
-        for key in ("repository", "tag", "digest"):
-            match = re.search(rf'^  {key}: "?([^"\n]+)"?$', block, re.MULTILINE)
-            assert match is not None, key
-            fields[key] = match.group(1)
-        self.assertEqual(
-            chart_install.TEST_IMAGE,
-            f"{fields['repository']}:{fields['tag']}@{fields['digest']}",
-        )
-
     def test_the_probe_output_is_read_from_the_log_of_a_finished_pod(self) -> None:
-        command = chart_install.policy_probe_command(chart_install.TEST_IMAGE)
+        command = chart_install.policy_probe_command("curlimages/curl:latest")
         self.assertNotIn("--rm", command)
         self.assertNotIn("--stdin", command)
         wait, logs, delete = chart_install.probe_output_commands()
