@@ -359,6 +359,8 @@ def test_image_of(values: str) -> str:
         if key in fields:
             raise ValueError(f"{number}: duplicate testImage.{key}")
         value = raw.strip()
+        if value in ("~", "null", "Null", "NULL"):
+            raise ValueError(f"{number}: invalid testImage.{key}")
         if value.startswith(("'", '"')) and value.endswith(value[0]):
             value = value[1:-1]
         if not raw.startswith((" ", "\t")) or not re.fullmatch(patterns[key], value):
@@ -512,8 +514,9 @@ def main(argv: Sequence[str]) -> int:
     values = CHART / "values.yaml"
     try:
         probe_image = test_image_of(values.read_text(encoding="utf-8"))
-    except OSError as error:
-        print(f"{values}: cannot read testImage: {error.strerror}", file=sys.stderr)
+    except (OSError, UnicodeDecodeError) as error:
+        reason = error.strerror if isinstance(error, OSError) else str(error)
+        print(f"{values}: cannot read testImage: {reason}", file=sys.stderr)
         return 1
     except ValueError as error:
         print(f"{values}: {error}", file=sys.stderr)

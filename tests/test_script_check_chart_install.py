@@ -197,6 +197,13 @@ class ProbeImage(unittest.TestCase):
                     self.assertIn(":3000/healthz", pod[-1])
                     self.assertIn(":9091/metrics", pod[-1])
 
+    def test_quoted_nulls_remain_literal_image_parts(self) -> None:
+        digest = "sha256:" + "a" * 64
+        values = (
+            f'testImage:\n  repository: "null"\n  tag: "null"\n  digest: {digest}\n'
+        )
+        self.assertEqual(chart_install.test_image_of(values), f"null:null@{digest}")
+
     def test_invalid_pins_stop_before_build(self) -> None:
         digest = "sha256:" + "a" * 64
         fields = {"repository": "curlimages/curl", "tag": "8.1", "digest": digest}
@@ -214,8 +221,9 @@ class ProbeImage(unittest.TestCase):
             ],
         }
         self.assert_invalid("image:\n  tag: latest\n", "testImage")
+        nulls = ("~", "null", "Null", "NULL")
         for field, invalid in cases.items():
-            for value in (None, "", '""', *invalid):
+            for value in (None, "", '""', *nulls, *invalid):
                 with self.subTest(field=field, value=value):
                     lines = ["image:", f"  {field}: {fields[field]}", "testImage:"]
                     for key, valid in fields.items():
@@ -224,7 +232,11 @@ class ProbeImage(unittest.TestCase):
                         elif value is not None:
                             lines.append(f"  {field}: {value}")
                     lines.extend(["other:", f"  {field}: {fields[field]}"])
-                    self.assert_invalid("\n".join(lines), field)
+                    diagnostic = field
+                    if value in nulls:
+                        line = 4 + list(fields).index(field)
+                        diagnostic = f"{line}: invalid testImage.{field}"
+                    self.assert_invalid("\n".join(lines), diagnostic)
         self.assert_invalid(
             f"testImage:\n  repository: curl\n  tag: latest\n  nested:\n    digest: {digest}",
             "digest",
@@ -235,9 +247,14 @@ class ProbeImage(unittest.TestCase):
         self.assert_failure(field)
 
     def test_missing_values_stop_before_build(self) -> None:
-        self.assert_failure("values.yaml")
+        self.assert_failure("cannot read testImage")
+
+    def test_invalid_utf8_stops_before_build(self) -> None:
+        self.values.write_bytes(b"testImage:\n  repository: curl\xff\n")
+        self.assert_failure("cannot read testImage")
 
     def assert_failure(self, field: str) -> None:
+        self.run_command.reset_mock()
         with redirect_stderr(io.StringIO()) as errors:
             self.assertEqual(chart_install.main([]), 1)
         [message] = errors.getvalue().splitlines()
