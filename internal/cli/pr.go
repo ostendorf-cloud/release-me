@@ -35,10 +35,8 @@ import (
 // version bump stays visible instead of leaving a bare heading.
 const noUserFacingChangesLine = "- Version bump without user facing changes."
 
-// compareRef is the local ref the release branch's current remote tip is
-// fetched into, so its content can be read with "git show" without
-// disturbing any real remote-tracking ref.
-const compareRef = "refs/release-me/compare"
+// compareRef belongs to the temporary worktree and disappears with it.
+const compareRef = "refs/worktree/release-me/compare"
 
 // runPR implements the pr command: it creates or updates the release pull
 // request for every configured component or the one named with
@@ -1244,7 +1242,7 @@ func sameAsReleaseBranch(ctx context.Context, tmp string, changelogs []changelog
 	if err != nil {
 		return false
 	}
-	if _, _, err := runRemoteGit(ctx, tmp, pushURL, "fetch", "--quiet", pushURL, "+refs/heads/"+branch+":"+compareRef); err != nil {
+	if _, _, err := runRemoteGit(ctx, tmp, pushURL, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", pushURL, "+refs/heads/"+branch+":"+compareRef); err != nil {
 		return false
 	}
 

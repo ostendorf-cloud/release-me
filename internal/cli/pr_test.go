@@ -1783,3 +1783,49 @@ func TestDoRunPublishesAMergedReleaseAfterAFurtherCommitLanded(t *testing.T) {
 		t.Fatalf("CreatedReleases = %+v, want one", f.CreatedReleases)
 	}
 }
+
+func assertReleaseOutput(t *testing.T, command, want string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{command}, &stdout, &stderr); code != 0 || stdout.String() != want {
+		t.Fatalf("%s exited %d, stdout = %q, want %q, stderr = %q", command, code, stdout.String(), want, stderr.String())
+	}
+}
+
+func TestDoPRDryRunKeepsLocalRefsAndNextWhenTheBranchMatches(t *testing.T) {
+	serial(t)
+	dir, origin := newPRRepo(t)
+	t.Chdir(dir)
+	commitEntry(t, dir, "chore: scaffold")
+	tagRepo(t, dir)
+	commitEntry(t, dir, "feat: add search")
+	const next = "0.2.0 (feat)\n"
+	assertReleaseOutput(t, "next", next)
+	setup := newPRFake(origin)
+	if err := doPR(t.Context(), dir, config.Default(), "", setup, discardLogger(), false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	created := setup.CreatedPullRequests[0]
+	runGit(t, origin, "tag", "v0.2.0", "main")
+	local, remote := gitOut(t, dir, "show-ref"), gitOut(t, origin, "show-ref")
+	for range 2 {
+		f := newPRFake(origin)
+		f.ListResponses = []forgetest.ListResponse{{Head: mainBranch, State: "open", PullRequests: []forge.PullRequest{
+			{Number: 1, Labels: []string{"release: pending"}, Title: created.Title, Body: created.Body, HeadSHA: bareBranchSHA(t, origin)},
+		}}}
+		var stdout bytes.Buffer
+		if err := doPR(t.Context(), dir, config.Default(), "", f, discardLogger(), true, &stdout); err != nil {
+			t.Fatal(err)
+		}
+		if stdout.String() != "release pull request up to date\n" {
+			t.Errorf("preview = %q", stdout.String())
+		}
+		if got := gitOut(t, dir, "show-ref"); got != local {
+			t.Errorf("local refs changed from %s to %s", local, got)
+		}
+		if gitOut(t, origin, "show-ref") != remote || len(f.CreatedPullRequests)+len(f.UpdatedPullRequests)+len(f.AddLabelsCalls) != 0 {
+			t.Error("preview changed the remote")
+		}
+		assertReleaseOutput(t, "next", next)
+	}
+}
