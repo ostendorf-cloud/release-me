@@ -401,11 +401,25 @@ class Repository(unittest.TestCase):
         self.assertIn("VERSION", paths)
         self.assertEqual(self.missed("action-run-release-macos", paths), [])
 
+    def test_each_page_read_by_the_cli_tests_runs_only_go_test_on_macos(self) -> None:
+        pages = (
+            "01.getting-started/3.first-release.md",
+            "02.guides/8.release-a-monorepo.md",
+            "04.reference/1.configuration.md",
+            "04.reference/2.commands.md",
+        )
+        for root in ("docs", "docs/de"):
+            for page in pages:
+                path = f"{root}/{page}"
+                with self.subTest(path=path):
+                    self.assertIn(path, self.tracked)
+                    self.assertEqual(self.affected(path), ["go-test-macos"])
+
     def test_a_changed_file_runs_the_macos_checks_that_can_see_it(self):
         go = ["go-test-macos", "smoke-macos"]
         samples = {
             "README.md": [],
-            "docs/04.reference/1.configuration.md": [],
+            "docs/02.guides/6.verify-a-release.md": [],
             "action/action.yaml": ["action-run-release-macos"],
             "internal/cli/integration_test.go": go,
             "Taskfile.yaml": go,

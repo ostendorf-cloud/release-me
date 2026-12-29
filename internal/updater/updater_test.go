@@ -322,6 +322,17 @@ func TestUpdateJSON(t *testing.T) {
 		want    string
 	}{
 		{
+			name:    "updates compact package JSON",
+			content: `{"name":"web","version":"0.1.0"}`, key: "version", version: "0.2.0",
+			want: `{"name":"web","version":"0.2.0"}`,
+		},
+		{
+			name:    "preserves other paths and whitespace in compact JSON",
+			content: `{"version":"9","items":[{"version":"8"}],"web":{"version" : "0.1.0","name":"web"}}` + "\r\n",
+			key:     "web.version", version: "0.2.0",
+			want: `{"version":"9","items":[{"version":"8"}],"web":{"version" : "0.2.0","name":"web"}}` + "\r\n",
+		},
+		{
 			name: "replaces the top-level version field",
 			content: `{
   "name": "service",
@@ -378,12 +389,19 @@ func TestUpdateJSON(t *testing.T) {
 	}
 }
 
-func TestUpdateJSONRejectsAKeyNotFound(t *testing.T) {
+func TestUpdateJSONRejectsMissingOrNonStringValues(t *testing.T) {
 	t.Parallel()
-	content := "{\n  \"name\": \"service\"\n}\n"
-
-	if _, err := updater.UpdateJSON(content, "version", "0.2.0"); err == nil {
-		t.Fatal("UpdateJSON() error = nil, want an error")
+	for name, content := range map[string]string{
+		"missing": `{"name":"web"}`,
+		"number":  "{\n  \"version\": 12\n}\n",
+		"null":    `{"version":null}`,
+		"object":  `{"version":{"version":"1"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := updater.UpdateJSON(content, "version", "0.2.0"); err == nil || err.Error() != `updater: json: key "version" not found` || got != "" {
+				t.Fatalf("UpdateJSON() = %q, %v, want empty result and key not found", got, err)
+			}
+		})
 	}
 }
 

@@ -580,3 +580,63 @@ func TestDoPRCreatesTheDirectoryOfAConfiguredChangelog(t *testing.T) {
 		t.Fatalf("docs/release/CHANGELOG.md = %q, want the component's section", changelog)
 	}
 }
+
+func documentedBlock(t *testing.T, page, language, contains string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, block := range strings.Split(string(data), "```"+language+"\n")[1:] {
+		body, _, closed := strings.Cut(block, "```")
+		if closed && strings.Contains(body, contains) {
+			indent := body[:len(body)-len(strings.TrimLeft(body, " "))]
+			return strings.ReplaceAll(strings.TrimSpace(body), "\n"+indent, "\n") + "\n"
+		}
+	}
+	t.Fatalf("%s has no %s example containing %q", page, language, contains)
+	return ""
+}
+
+func TestPublishedComponentsPreviewAndUpdateThePackageVersion(t *testing.T) {
+	const multiline = "{\n  \"name\": \"web\",\n  \"version\": \"0.0.1\"\n}\n"
+	for _, prefix := range []string{"", "de/"} {
+		for _, tc := range []struct{ page, web, api, path, service, version, manifest string }{
+			{"02.guides/8.release-a-monorepo.md", "web", "api", "packages/web/package.json", "services/api", "0.1.0", multiline},
+			{"02.guides/8.release-a-monorepo.md", "web", "api", "packages/web/package.json", "services/api", "0.1.0", `{"name":"web","version":"0.0.1"}`},
+			{"04.reference/1.configuration.md", "frontend", "backend", "web/frontend/package.json", "services/backend", "0.2.0", multiline},
+		} {
+			layout := "multiline"
+			if tc.manifest != multiline {
+				layout = "compact"
+			}
+			t.Run(prefix+tc.page+"/"+layout, func(t *testing.T) {
+				dir, origin := newPRRepo(t)
+				writeConfig(t, dir, documentedBlock(t, prefix+tc.page, "yaml", tc.path))
+				cfg := loadConfig(t, dir)
+				manifest := tc.manifest
+				writeFiles(t, dir, "feat: add search", map[string]string{tc.path: manifest})
+				writeFiles(t, dir, "fix: validate queries", map[string]string{tc.service + "/search.go": "package search\n"})
+				f := newPRFake(origin)
+				var preview bytes.Buffer
+				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), true, &preview); err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{tc.web, tc.api} {
+					if !strings.Contains(preview.String(), name+": would create ") {
+						t.Fatalf("missing %s preview in %q", name, preview.String())
+					}
+				}
+				if err := doPR(t.Context(), dir, cfg, "", f, discardLogger(), false, &bytes.Buffer{}); err != nil {
+					t.Fatal(err)
+				}
+				if got, want := showBareFile(t, origin, "release-me/"+tc.web, tc.path), strings.Replace(manifest, "0.0.1", tc.version, 1); got != want {
+					t.Errorf("manifest = %q, want %q", got, want)
+				}
+				if got := showBareFile(t, origin, "release-me/"+tc.api, tc.path); got != manifest {
+					t.Errorf("API release changed manifest to %q", got)
+				}
+			})
+		}
+	}
+}

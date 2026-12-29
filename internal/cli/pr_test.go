@@ -979,6 +979,8 @@ func TestDoPRAddsTheGuideToAnExistingPullRequestWithoutAPush(t *testing.T) {
 
 func TestDoPRDryRunWritesNothing(t *testing.T) {
 	dir, origin := newPRRepo(t)
+	commitEntry(t, dir, "chore: scaffold")
+	tagRepo(t, dir)
 	commitEntry(t, dir, "feat: add the next command")
 
 	f := newPRFake(origin)
@@ -988,8 +990,14 @@ func TestDoPRDryRunWritesNothing(t *testing.T) {
 		t.Fatalf("doPR() error = %v", err)
 	}
 
-	if !strings.Contains(stdout.String(), "would create chore(main): release v0.1.0") {
+	if stdout.String() != "would create chore(main): release v0.2.0\n" {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+	for _, prefix := range []string{"", "de/"} {
+		page := prefix + "01.getting-started/3.first-release.md"
+		if example := documentedBlock(t, page, "text", "would create"); example != stdout.String() {
+			t.Errorf("%s shows %q, got %q", page, example, stdout.String())
+		}
 	}
 	if len(f.CreatedPullRequests) != 0 || len(f.UpdatedPullRequests) != 0 {
 		t.Fatalf("dry run called the forge: created=%+v updated=%+v", f.CreatedPullRequests, f.UpdatedPullRequests)
@@ -1135,11 +1143,14 @@ func TestDoPRDetectsAFilesConfigChangeEvenWithTheSameTitleAndBody(t *testing.T) 
 }
 
 func TestDoPRRendersAnExplicitLineWhenEveryEntryIsHidden(t *testing.T) {
+	serial(t)
+	const fallback = "- Version bump without user facing changes."
 	dir, origin := newPRRepo(t)
+	commitEntry(t, dir, "chore: scaffold")
+	tagRepo(t, dir)
 	commitEntry(t, dir, "feat: internal rework nobody sees")
-
-	cfg := config.Default()
-	cfg.HiddenTypes = []string{"feat"}
+	writeConfig(t, dir, "hidden-types: [feat]\n")
+	cfg := loadConfig(t, dir)
 	f := newPRFake(origin)
 	var stdout bytes.Buffer
 
@@ -1147,6 +1158,19 @@ func TestDoPRRendersAnExplicitLineWhenEveryEntryIsHidden(t *testing.T) {
 		t.Fatalf("doPR() error = %v", err)
 	}
 
+	if len(f.CreatedPullRequests) != 1 || !strings.Contains(f.CreatedPullRequests[0].Body, fallback) {
+		t.Fatalf("missing fallback in %+v", f.CreatedPullRequests)
+	}
+	for _, prefix := range []string{"", "de/"} {
+		page := prefix + "04.reference/2.commands.md"
+		example := documentedBlock(t, page, "text", fallback)
+		if !strings.Contains(f.CreatedPullRequests[0].Body, example) {
+			t.Errorf("body lacks %s example %q", page, example)
+		}
+	}
+	t.Chdir(dir)
+	assertReleaseOutput(t, "next", "0.2.0 (feat)\n")
+	assertReleaseOutput(t, "changelog", "")
 	changelogFile := showBareBranchFile(t, origin, "CHANGELOG.md")
 	if !strings.Contains(changelogFile, noUserFacingChangesLine) {
 		t.Fatalf("CHANGELOG.md on the release branch = %q, want the explicit line", changelogFile)
@@ -1781,5 +1805,51 @@ func TestDoRunPublishesAMergedReleaseAfterAFurtherCommitLanded(t *testing.T) {
 	}
 	if len(f.CreatedReleases) != 1 {
 		t.Fatalf("CreatedReleases = %+v, want one", f.CreatedReleases)
+	}
+}
+
+func assertReleaseOutput(t *testing.T, command, want string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{command}, &stdout, &stderr); code != 0 || stdout.String() != want {
+		t.Fatalf("%s exited %d, stdout = %q, want %q, stderr = %q", command, code, stdout.String(), want, stderr.String())
+	}
+}
+
+func TestDoPRDryRunKeepsLocalRefsAndNextWhenTheBranchMatches(t *testing.T) {
+	serial(t)
+	dir, origin := newPRRepo(t)
+	t.Chdir(dir)
+	commitEntry(t, dir, "chore: scaffold")
+	tagRepo(t, dir)
+	commitEntry(t, dir, "feat: add search")
+	const next = "0.2.0 (feat)\n"
+	assertReleaseOutput(t, "next", next)
+	setup := newPRFake(origin)
+	if err := doPR(t.Context(), dir, config.Default(), "", setup, discardLogger(), false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	created := setup.CreatedPullRequests[0]
+	runGit(t, origin, "tag", "v0.2.0", "main")
+	local, remote := gitOut(t, dir, "show-ref"), gitOut(t, origin, "show-ref")
+	for range 2 {
+		f := newPRFake(origin)
+		f.ListResponses = []forgetest.ListResponse{{Head: mainBranch, State: "open", PullRequests: []forge.PullRequest{
+			{Number: 1, Labels: []string{"release: pending"}, Title: created.Title, Body: created.Body, HeadSHA: bareBranchSHA(t, origin)},
+		}}}
+		var stdout bytes.Buffer
+		if err := doPR(t.Context(), dir, config.Default(), "", f, discardLogger(), true, &stdout); err != nil {
+			t.Fatal(err)
+		}
+		if stdout.String() != "release pull request up to date\n" {
+			t.Errorf("preview = %q", stdout.String())
+		}
+		if got := gitOut(t, dir, "show-ref"); got != local {
+			t.Errorf("local refs changed from %s to %s", local, got)
+		}
+		if gitOut(t, origin, "show-ref") != remote || len(f.CreatedPullRequests)+len(f.UpdatedPullRequests)+len(f.AddLabelsCalls) != 0 {
+			t.Error("preview changed the remote")
+		}
+		assertReleaseOutput(t, "next", next)
 	}
 }

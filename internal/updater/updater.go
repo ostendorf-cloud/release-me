@@ -6,6 +6,7 @@
 package updater
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -192,26 +193,50 @@ func UpdateGo(content, key, version string) (string, error) {
 	return "", fmt.Errorf("updater: go: identifier %q not found", key)
 }
 
-// UpdateJSON replaces the string value at key, a dotted path of JSON object
-// keys such as "a.b.version", with version. Every object named by a path
-// segment but the last must open on its own line, "\"segment\": {"; the
-// final segment's value must be a JSON string on its own line, "\"key\":
-// \"value\"". A single-segment key names the top level only. Nesting is
-// tracked through unquoted "{" and "}" characters, so a leaf absent from
-// the targeted object, or a same-named leaf at the wrong depth, is never
-// mistaken for a match. Everything else - the rest of the line included -
-// is kept unchanged. An error is returned when the path is not found in
-// that shape.
+// UpdateJSON replaces only the string at a dotted object path. Decoder
+// offsets preserve the original formatting in compact and multiline files.
 func UpdateJSON(content, key, version string) (string, error) {
-	if out, ok := updateJSONPath(content, strings.Split(key, "."), version); ok {
-		return out, nil
+	dec := json.NewDecoder(strings.NewReader(content))
+	raw := jsonStringAt(dec, strings.Split(key, "."))
+	if raw == nil {
+		return "", fmt.Errorf("updater: json: key %q not found", key)
 	}
-	return "", fmt.Errorf("updater: json: key %q not found", key)
+	end := int(dec.InputOffset())
+	replacement, err := json.Marshal(version)
+	if err != nil {
+		return "", fmt.Errorf("updater: json: encode version: %w", err)
+	}
+	return content[:end-len(raw)] + string(replacement) + content[end:], nil
 }
 
-// updateJSONPath is UpdateJSON over a path already split into its
-// segments, so a segment may be empty, as the key of a package-lock.json's
-// root package is. It reports whether the path was found.
+// jsonStringAt skips unrelated values as a whole, including arrays and
+// objects. RawMessage keeps the original byte length of escaped strings.
+func jsonStringAt(dec *json.Decoder, path []string) json.RawMessage {
+	open, err := dec.Token()
+	if err != nil || open != json.Delim('{') {
+		return nil
+	}
+	var raw json.RawMessage
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		if key == path[0] && len(path) > 1 {
+			return jsonStringAt(dec, path[1:])
+		}
+		if err := dec.Decode(&raw); err != nil {
+			return nil
+		}
+		if key == path[0] && raw[0] == '"' {
+			return raw
+		}
+	}
+	return nil
+}
+
+// updateJSONPath keeps the line-based matching used by Expo and npm.
+// The root package in package-lock.json has an empty path segment.
 func updateJSONPath(content string, segments []string, version string) (string, bool) {
 	last := valueLinePattern(`\s*"` + regexp.QuoteMeta(segments[len(segments)-1]) + `"\s*:\s*`)
 	return updateJSONValue(content, segments, last, func(string) string { return `"` + version + `"` })

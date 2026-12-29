@@ -33,8 +33,7 @@ var expoVersionParts = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)`)
 // Everything else is kept byte for byte, so unlike release-please, which
 // parses the file and writes it back out, a member this updater does not
 // name keeps its formatting exactly. The nesting is read off the lines, so
-// "expo", "ios" and "android" each have to open on a line of their own,
-// the same shape the json updater requires of a path.
+// "expo", "ios" and "android" each have to open on a line of their own.
 //
 // An error is returned when key is no Expo SDK version, when version has no
 // major, minor and patch to compute a version code from, or when the file
