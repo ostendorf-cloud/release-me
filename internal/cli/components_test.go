@@ -599,16 +599,22 @@ func documentedBlock(t *testing.T, page, language, contains string) string {
 }
 
 func TestPublishedComponentsPreviewAndUpdateThePackageVersion(t *testing.T) {
+	const multiline = "{\n  \"name\": \"web\",\n  \"version\": \"0.0.1\"\n}\n"
 	for _, prefix := range []string{"", "de/"} {
-		for _, tc := range []struct{ page, web, api, path, service, version string }{
-			{"02.guides/8.release-a-monorepo.md", "web", "api", "packages/web/package.json", "services/api", "0.1.0"},
-			{"04.reference/1.configuration.md", "frontend", "backend", "web/frontend/package.json", "services/backend", "0.2.0"},
+		for _, tc := range []struct{ page, web, api, path, service, version, manifest string }{
+			{"02.guides/8.release-a-monorepo.md", "web", "api", "packages/web/package.json", "services/api", "0.1.0", multiline},
+			{"02.guides/8.release-a-monorepo.md", "web", "api", "packages/web/package.json", "services/api", "0.1.0", `{"name":"web","version":"0.0.1"}`},
+			{"04.reference/1.configuration.md", "frontend", "backend", "web/frontend/package.json", "services/backend", "0.2.0", multiline},
 		} {
-			t.Run(prefix+tc.page, func(t *testing.T) {
+			layout := "multiline"
+			if tc.manifest != multiline {
+				layout = "compact"
+			}
+			t.Run(prefix+tc.page+"/"+layout, func(t *testing.T) {
 				dir, origin := newPRRepo(t)
 				writeConfig(t, dir, documentedBlock(t, prefix+tc.page, "yaml", tc.path))
 				cfg := loadConfig(t, dir)
-				manifest := "{\n  \"name\": \"web\",\n  \"version\": \"0.0.1\"\n}\n"
+				manifest := tc.manifest
 				writeFiles(t, dir, "feat: add search", map[string]string{tc.path: manifest})
 				writeFiles(t, dir, "fix: validate queries", map[string]string{tc.service + "/search.go": "package search\n"})
 				f := newPRFake(origin)
