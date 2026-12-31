@@ -141,6 +141,13 @@ jobs:
         with:
           ref: refs/tags/${{ needs.release.outputs.tag }}
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the tag belongs to this main history
+        run: |
+          if ! git merge-base --is-ancestor HEAD "$GITHUB_SHA"; then
+            echo "::error::Release tag $RELEASE_TAG is outside the history of the release run"
+            exit 1
+          fi
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         with:
           install_args: python task
