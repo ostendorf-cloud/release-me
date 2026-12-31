@@ -12,11 +12,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && 'publish' || 'pr-maintenance' }}
   cancel-in-progress: false
 
 jobs:
-  # Tags and drafts the release. The assets, the site images and the chart are
+  # Tags and drafts the release. The assets, the images and the chart are
   # built by the jobs below, and the publish job makes the release public only
   # when every one of them passed. The app token does the work, so the token of
   # the workflow needs no permission here.
@@ -29,17 +29,11 @@ jobs:
       tags: ${{ steps.release-me.outputs.tags }}
       tag: ${{ steps.first-tag.outputs.tag }}
     permissions: {}
-    # The label list is release-me.yaml's defaults, spelled out: the condition
-    # cannot read the configuration.
-    if: >-
-      github.event_name == 'push' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'release-me/') &&
-      contains(
-        fromJSON('["release: pending", "release: tagged", "release: alpha", "release: beta", "release: rc"]'),
-        github.event.label.name
-      ))
+    if: github.event_name == 'push'
     steps:
+      - name: Require protected main
+        run: test "$GITHUB_REF" = refs/heads/main && test "$GITHUB_REF_PROTECTED" = true
+
       - name: Mint a release app token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
@@ -51,8 +45,6 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
-          # A label event checks out the base branch, never the merge ref.
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
           fetch-depth: 0
 
       # The released action and the released binary, not this checkout:
@@ -74,14 +66,6 @@ jobs:
           TAGS: ${{ steps.release-me.outputs.tags }}
         run: printf 'tag=%s\n' "$(printf '%s\n' "${TAGS}" | head -n 1)" >> "${GITHUB_OUTPUT}"
 
-  # release-me.yaml sets github-release-draft-until-assets-attach: true, so this
-  # repository's own release is a draft, and every job that attaches to it or
-  # publishes it is in this same workflow run: a draft fires no "release"
-  # webhook at all, so a second, webhook-triggered workflow would never run. A
-  # repository that leaves the key off instead publishes immediately and
-  # attaches assets the old way, through publish.yaml's own webhook-triggered
-  # job. See docs/04.reference/1.configuration.md#github-release-draft-until-assets-attach.
-  #
   # The archives, built and attached to the draft. goreleaser signs the
   # checksums file keyless with cosign, and the workflow token asks for the OIDC
   # token that cosign and the provenance attestation use.
@@ -105,8 +89,6 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
-          # A label event checks out the base branch, never the merge ref.
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
           fetch-depth: 0
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
@@ -138,68 +120,22 @@ jobs:
             ${{ runner.temp }}/release-assets/*/*.zip
             ${{ runner.temp }}/release-assets/*/*_checksums.txt
 
-  # The site images are built here without a push and without a signature, as a
-  # gate: a build that fails stops the publication. publish.yaml builds them
-  # again after the release is public, pushes and signs them. The checkout of
-  # the tag has the build recipe that publish.yaml builds with later, so it
-  # needs no second checkout of the commit of the run.
-  site-landing-build:
+  # Verify the chart version before publishing any images. Use the same tagged
+  # checkout for all images and carry its revision into their OCI labels.
+  images:
     needs: release
-    if: needs.release.outputs.tags != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    env:
-      RELEASE_TAG: ${{ needs.release.outputs.tag }}
-      REPO_OWNER: ${{ github.repository_owner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: refs/tags/${{ needs.release.outputs.tag }}
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-        with:
-          install_args: python task
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-      - run: task release:site-image NAME=landing
-
-  site-docs-build:
-    needs: release
-    if: needs.release.outputs.tags != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    env:
-      RELEASE_TAG: ${{ needs.release.outputs.tag }}
-      REPO_OWNER: ${{ github.repository_owner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: refs/tags/${{ needs.release.outputs.tag }}
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
-        with:
-          install_args: python task
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-      - run: task release:site-image NAME=docs
-
-  # The chart is packaged here without a push, after Chart.yaml is checked for
-  # the version of the tag. publish.yaml pushes and signs it after the release
-  # is public.
-  chart-build:
-    needs: release
-    if: needs.release.outputs.tags != ''
+    if: needs.release.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      revision: ${{ steps.images.outputs.revision }}
+      tags: ${{ steps.images.outputs.tags }}
+      program: ${{ steps.images.outputs.program }}
+      sites: ${{ steps.images.outputs.sites }}
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}
-      REPO_OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -207,15 +143,90 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         with:
-          install_args: python task helm
+          install_args: python task
       - run: task release:verify
-      - run: task release:chart
+      - name: Set image build inputs
+        id: images
+        shell: bash
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          args=$(printf 'VERSION=%s\nREVISION=%s' "${RELEASE_TAG#v}" "$revision")
+          images=$(jq -cn --arg owner "${OWNER,,}" --arg args "$args" '
+            def image($name; $dir):
+              {name: ("ghcr.io/" + $owner + "/" + $name),
+               context: ".", file: ("build/" + $dir + "/Containerfile"), args: $args};
+            {program: [image("release-me"; "release-me")],
+             sites: [image("release-me-docs"; "docs"), image("release-me-landing"; "landing")]}')
+          {
+            printf 'revision=%s\n' "$revision"
+            printf 'tags=%s\n' "$(jq -cn --arg tag "$RELEASE_TAG" '[$tag]')"
+            jq -r 'to_entries[] | "\(.key)=\(.value | tojson)"' <<< "$images"
+          } >> "$GITHUB_OUTPUT"
+
+  # The program has its own call so promotion can use its signed index digest.
+  program-image:
+    needs: images
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b  # v0.3.0
+    with:
+      images: ${{ needs.images.outputs.program }}
+      ref: ${{ needs.images.outputs.revision }}
+      tags: ${{ needs.images.outputs.tags }}
+      publish: true
+
+  site-images:
+    needs: images
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b  # v0.3.0
+    with:
+      images: ${{ needs.images.outputs.sites }}
+      ref: ${{ needs.images.outputs.revision }}
+      tags: ${{ needs.images.outputs.tags }}
+      publish: true
+
+  # Publish the chart after both site images it refers to.
+  chart:
+    needs: [release, images, program-image, site-images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.images.outputs.revision }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python task helm cosign
+      # Helm and cosign read the login this step writes.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: task release:chart PUBLISH=true
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # The only job that makes the release public. When a gate fails, the release
   # stays a draft. "Re-run failed jobs" of this run keeps the outputs of the
   # release job and publishes once the failed gate passes.
   publish:
-    needs: [release, assets, site-landing-build, site-docs-build, chart-build]
+    needs: [release, assets, chart]
     if: needs.release.outputs.tags != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -232,13 +243,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
 
       - name: Publish the release of every tag just released
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAGS: ${{ needs.release.outputs.tags }}
         run: python3 scripts/publish_release_assets.py publish
+
+  promote-program-image:
+    needs: [release, publish, program-image]
+    if: needs.release.outputs.tag != '' && !contains(needs.release.outputs.tag, '-')
+    permissions:
+      contents: read
+      packages: write
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image-promote.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b  # v0.3.0
+    with:
+      image: ghcr.io/ostendorf-cloud/release-me
+      tag: ${{ needs.release.outputs.tag }}
+      digest: ${{ needs.program-image.outputs.digest }}
 
   # The Homebrew formula in the tap ostendorf-cloud/homebrew-tap, written from
   # the checksums file of the release, which is public by now. A failure here
@@ -295,22 +317,23 @@ jobs:
             --darwin-arm64 "*_darwin_arm64.tar.gz" --darwin-amd64 "*_darwin_amd64.tar.gz" \
             --linux-arm64 "*_linux_arm64.tar.gz" --linux-amd64 "*_linux_amd64.tar.gz"
 
-  comment:
+  release-pr:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: {}
-    # Every other filter, the release pull request's own labels included,
-    # is the comment command's own job: nothing here reads release-me.yaml,
-    # so the mention and the label names stay unchecked until it runs.
-    # "user.type != 'Bot'" additionally keeps this job from ever running
-    # on its own reply: without it, a reply naming the mention, however
-    # carefully worded, would still start a new run, and an app
-    # installation token, not GITHUB_TOKEN, has every permission needed
-    # to keep that loop going.
+    # The label list is release-me.yaml's defaults, spelled out: the condition
+    # cannot read the configuration.
     if: >-
-      github.event_name == 'issue_comment' &&
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release-me/') &&
+      contains(
+        fromJSON('["release: pending", "release: tagged", "release: alpha", "release: beta", "release: rc"]'),
+        github.event.label.name
+      )) ||
+      (github.event_name == 'issue_comment' &&
       github.event.issue.pull_request != null &&
-      github.event.comment.user.type != 'Bot'
+      github.event.comment.user.type != 'Bot')
     steps:
       - name: Mint a release app token
         id: app-token
@@ -323,7 +346,7 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.event.repository.default_branch }}
           # A "release-as" command now calls into the same pr logic a push
           # to the default branch does, to recompute the release pull
           # request's title and changelog immediately: that logic walks
@@ -331,17 +354,7 @@ jobs:
           # default, shallow checkout.
           fetch-depth: 0
 
-      # The released binary, not a build from this checkout, matching the
-      # release job above: the checkout here is the default branch, whose code
-      # is unreleased. The composite action cannot be reused for it, because
-      # the action runs the release flow and this job runs the "comment"
-      # command, so the action's own download, verify and extract chain is
-      # spelled out here instead, through gh rather than curl because this
-      # repository's release scripts already reach for gh and the runner
-      # ships it. The checksum is verified before anything extracts or runs.
-      #
-      # linux_amd64 is hardcoded against this job's own "runs-on:
-      # ubuntu-latest" above. A different runner needs a different archive.
+      # Verify the archive before running the PR commands from the pinned release.
       - name: Download the pinned release-me release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -364,7 +377,14 @@ jobs:
           tar -xzf "${archive}" release-me
           chmod +x release-me
 
+      - name: Refresh the release pull request after a label change
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: '"${RUNNER_TEMP}/release-me" pr'
+
       - name: Apply the comment command
+        if: github.event_name == 'issue_comment'
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           COMMENT_BODY: ${{ github.event.comment.body }}

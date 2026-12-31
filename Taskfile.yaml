@@ -108,29 +108,6 @@ tasks:
     cmds:
       - python scripts/publish_sites.py image release-me
 
-  release:image-platform:
-    desc: >-
-      Build one platform of the image of the program on this runner, push it by digest with SBOM
-      and provenance and write its digest into dist/digests. Runs only in the workflow publish.
-      Needs RELEASE_TAG and REPO_OWNER
-    vars:
-      PLATFORM: '{{.PLATFORM | default "linux/amd64"}}'
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-platform release-me {{.PLATFORM}}
-
-  release:image-manifest:
-    desc: >-
-      Join the digests of the image of the program in dist/digests into one index, tag it with the
-      version, check it, sign it and move latest for the newest stable release. A published version
-      without a signature is signed only when it is what these digests give. Runs only in the
-      workflow publish. Needs RELEASE_TAG and REPO_OWNER
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-manifest release-me
-
   release:site-image:
     desc: >-
       Build one site image (docs or landing) for amd64 and arm64 with QEMU. Pushes nothing. Needs
@@ -141,32 +118,6 @@ tasks:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
       - python scripts/publish_sites.py image {{.NAME}}
-
-  release:site-image-platform:
-    desc: >-
-      Build one platform of a site image (docs or landing) on this runner, push it by digest with
-      SBOM and provenance and write its digest into dist/digests. Runs only in the workflow
-      publish. Needs RELEASE_TAG and REPO_OWNER
-    vars:
-      NAME: '{{.NAME | default "landing"}}'
-      PLATFORM: '{{.PLATFORM | default "linux/amd64"}}'
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-platform {{.NAME}} {{.PLATFORM}}
-
-  release:site-image-manifest:
-    desc: >-
-      Join the digests of a site image (docs or landing) in dist/digests into one index, tag it
-      with the version, check it and sign it. A published version without a signature is signed
-      only when it is what these digests give. Runs only in the workflow publish. Needs
-      RELEASE_TAG and REPO_OWNER
-    vars:
-      NAME: '{{.NAME | default "landing"}}'
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-manifest {{.NAME}}
 
   release:chart:
     desc: >-
