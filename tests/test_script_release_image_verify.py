@@ -19,6 +19,7 @@ class ReleaseImageVerifyTest(unittest.TestCase):
         output = subprocess.run(
             [
                 "task",
+                "--color=false",
                 "--dry",
                 "release:image-verify",
                 f"IMAGE={IMAGE}",
