@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  # release.yaml signs the site image indexes and packages the chart before
+  # making the release public. Keep the chart's tag-based signing identity.
+  chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+        with:
+          install_args: python task helm cosign
+      # Helm, buildx and cosign read the login this step writes.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: task release:chart PUBLISH=true
+        env:
+          GH_TOKEN: ${{ github.token }}

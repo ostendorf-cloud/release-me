@@ -165,28 +165,10 @@ class Main(unittest.TestCase):
             os.environ.clear()
             os.environ.update(previous)
 
-    def test_chart_publish_requires_the_original_protected_main_event(self) -> None:
-        env = {
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_EVENT_NAME": "push",
-            "GITHUB_REPOSITORY": REPO,
-            "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/release.yaml@refs/heads/main",
-            "GITHUB_REF_PROTECTED": "true",
-        }
-        release.require_workflow(env)
-        for key, value in (
-            ("GITHUB_EVENT_NAME", "workflow_dispatch"),
-            ("GITHUB_EVENT_NAME", "release"),
-            ("GITHUB_REF_PROTECTED", "false"),
-            (
-                "GITHUB_WORKFLOW_REF",
-                f"{REPO}/.github/workflows/release.yaml@refs/tags/{TAG}",
-            ),
-        ):
-            with self.subTest(key=key, value=value):
-                self.assertEqual(
-                    self.call(["--publish", "chart"], {**env, key: value}), 1
-                )
+    def test_the_chart_can_only_be_published_by_the_publish_workflow(self) -> None:
+        for env in ({}, {"GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW": "release"}):
+            with self.subTest(env=env):
+                self.assertEqual(self.call(["--publish", "chart"], env), 1)
 
 
 class SubprocessRunner(unittest.TestCase):
@@ -288,14 +270,14 @@ class Chart(unittest.TestCase):
         self.assertEqual(len(run.started("helm push")), release.CHART_PUSH_ATTEMPTS)
         self.assertEqual(run.started("cosign sign"), [])
 
-    def test_a_chart_signed_on_main_is_reused_on_retry(self) -> None:
+    def test_a_chart_signed_at_the_release_tag_is_reused_on_retry(self) -> None:
         run = Recorder(answers={"helm pull": f"Digest: {DIGEST}"})
         release.release_chart(
             run, TAG, "Owner", REPO, True, chart_file=self.chart_file(CHART)
         )
         verify = run.started("cosign verify")[0]
         self.assertIn(
-            f"https://github.com/{REPO}/.github/workflows/release.yaml@refs/heads/main",
+            f"https://github.com/{REPO}/.github/workflows/publish.yaml@refs/tags/{TAG}",
             verify,
         )
         self.assertEqual(run.started("cosign sign"), [])

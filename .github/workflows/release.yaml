@@ -199,15 +199,13 @@ jobs:
       tags: ${{ needs.images.outputs.tags }}
       publish: true
 
-  # Publish the chart after both site images it refers to.
-  chart:
-    needs: [release, images, program-image, site-images]
+  # Package the chart as a release gate. The published release triggers its signed push.
+  chart-build:
+    needs: [release, images]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      packages: write
-      id-token: write
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}
       REPO_OWNER: ${{ github.repository_owner }}
@@ -218,22 +216,14 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
         with:
-          install_args: python task helm cosign
-      # Helm and cosign read the login this step writes.
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - run: task release:chart PUBLISH=true
-        env:
-          GH_TOKEN: ${{ github.token }}
+          install_args: python task helm
+      - run: task release:chart
 
   # The only job that makes the release public. When a gate fails, the release
   # stays a draft. "Re-run failed jobs" of this run keeps the outputs of the
   # release job and publishes once the failed gate passes.
   publish:
-    needs: [release, assets, chart]
+    needs: [release, assets, program-image, site-images, chart-build]
     if: needs.release.outputs.tags != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10

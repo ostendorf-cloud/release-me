@@ -4,8 +4,8 @@
 The image build uses QEMU locally and pushes nothing. The release workflow
 publishes the images through the shared native build workflow.
 
-The chart must match RELEASE_TAG. Publishing is restricted to the release
-workflow on main. A chart already in GHCR is reused if signed by that workflow.
+The chart must match RELEASE_TAG. GitHub Actions publishes the chart in the
+publish workflow on the release tag. A chart already in GHCR is reused if signed by that workflow.
 An unsigned chart is signed only if it matches the package built in this run
 apart from file timestamps.
 
@@ -47,7 +47,7 @@ IMAGES = {
     "landing": ("build/landing/Containerfile", "release-me-landing"),
 }
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
-RELEASE_WORKFLOW = ".github/workflows/release.yaml@refs/heads/main"
+WORKFLOW = "publish"
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}\b")
@@ -90,24 +90,23 @@ def registry_path(owner: str, *parts: str) -> str:
     return "/".join([REGISTRY, owner.lower(), *parts]).lower()
 
 
-def signer_identity(repository: str) -> str:
-    """The chart is signed by the release workflow on main."""
+def require_workflow(env: Mapping[str, str]) -> None:
+    """Publishing happens in the publish workflow of GitHub Actions and nowhere else."""
+    if env.get("GITHUB_ACTIONS") != "true" or env.get("GITHUB_WORKFLOW") != WORKFLOW:
+        raise ValueError(
+            f"this step runs only in the workflow {WORKFLOW!r} of GitHub Actions"
+        )
+
+
+def signer_identity(repository: str, tag: str) -> str:
+    """The identity in the certificate of a signature made by the publish workflow.
+
+    The workflow runs on the event `release`, so its ref is the tag.
+    """
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
         raise ValueError(f"{repository!r} is not a repository like owner/name")
-    return f"https://github.com/{repository}/{RELEASE_WORKFLOW}"
-
-
-def require_workflow(env: Mapping[str, str]) -> None:
-    repository = env.get("GITHUB_REPOSITORY", "")
-    if (
-        env.get("GITHUB_ACTIONS") != "true"
-        or env.get("GITHUB_EVENT_NAME") != "push"
-        or env.get("GITHUB_WORKFLOW_REF") != f"{repository}/{RELEASE_WORKFLOW}"
-        or env.get("GITHUB_REF_PROTECTED") != "true"
-    ):
-        raise ValueError(
-            "chart publication requires the release workflow on protected main"
-        )
+    version_from_tag(tag)
+    return f"https://github.com/{repository}/.github/workflows/{WORKFLOW}.yaml@refs/tags/{tag}"
 
 
 def build_command(
@@ -168,11 +167,11 @@ def lookup(
         raise
 
 
-def is_signed(run: Runner, target: str, repository: str) -> bool:
+def is_signed(run: Runner, target: str, repository: str, tag: str) -> bool:
     """Whether the publish workflow already signed this digest."""
     command = [
         "cosign", "verify",
-        "--certificate-identity", signer_identity(repository),
+        "--certificate-identity", signer_identity(repository, tag),
         "--certificate-oidc-issuer", OIDC_ISSUER,
         target,
     ]  # fmt: skip
@@ -345,7 +344,7 @@ def release_chart(
                 pass
             else:
                 digest = last_digest(output)
-                if is_signed(run, f"{reference}@{digest}", repository):
+                if is_signed(run, f"{reference}@{digest}", repository, tag):
                     return
                 pulled = Path(tmp) / f"{CHART_NAME}-{version}.tgz"
                 if not is_built_chart(run, reference, digest, pulled, Path(package)):
