@@ -613,6 +613,20 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
       - run: task check:image-build
 
+  # The same native build matrix used by the release, with a read-only token.
+  release-images-build:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image-build.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b  # v0.3.0
+    with:
+      images: >-
+        [
+          {"name":"ghcr.io/ostendorf-cloud/release-me","context":".","file":"build/release-me/Containerfile"},
+          {"name":"ghcr.io/ostendorf-cloud/release-me-docs","context":".","file":"build/docs/Containerfile"},
+          {"name":"ghcr.io/ostendorf-cloud/release-me-landing","context":".","file":"build/landing/Containerfile"}
+        ]
+
   # The image starts as the runner starts it: user 65532, read-only root file
   # system, a repository that another user owns. It proves that git works inside.
   image-run:

@@ -43,12 +43,13 @@ tasks:
 
   release:image-verify:
     desc: >-
-      Verify that WORKFLOW of REPOSITORY signed IMAGE@DIGEST on REF, as a user of the image does. The signer
-      identity is https://github.com/REPOSITORY/.github/workflows/WORKFLOW@REF with the GitHub OIDC issuer.
-      WORKFLOW is a file name, default publish.yaml. REF is a regexp, default refs/tags/.+. For static-server:
+      Verify IMAGE@DIGEST against the pinned common-image.yaml signer called by REPOSITORY on refs/heads/main.
+      For historical or repository-local signatures, set LEGACY=true. WORKFLOW defaults to publish.yaml
+      and REF is a regexp that defaults to refs/tags/.+. For static-server:
       task release:image-verify IMAGE=ghcr.io/ostendorf-cloud/static-server DIGEST=sha256:...
-      REPOSITORY=ostendorf-cloud/static-server WORKFLOW=release.yaml REF=refs/heads/main
+      REPOSITORY=ostendorf-cloud/static-server LEGACY=true WORKFLOW=release.yaml REF=refs/heads/main
     vars:
+      LEGACY: '{{.LEGACY | default "false"}}'
       WORKFLOW: '{{.WORKFLOW | default "publish.yaml"}}'
       REF: '{{.REF | default "refs/tags/.+"}}'
     requires:
@@ -56,8 +57,15 @@ tasks:
     cmds:
       - >-
         cosign verify
+        {{if eq .LEGACY "true"}}
         --certificate-identity-regexp
         '^https://github\.com/{{.REPOSITORY | replace "." "\\."}}/\.github/workflows/{{.WORKFLOW | replace "." "\\."}}@{{.REF}}$'
+        {{else}}
+        --certificate-identity
+        https://github.com/ostendorf-cloud/workflows/.github/workflows/common-image.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b
+        --certificate-github-workflow-repository "{{.REPOSITORY}}"
+        --certificate-github-workflow-ref refs/heads/main
+        {{end}}
         --certificate-oidc-issuer https://token.actions.githubusercontent.com
         "{{.IMAGE}}@{{.DIGEST}}"
 
@@ -108,29 +116,6 @@ tasks:
     cmds:
       - python scripts/publish_sites.py image release-me
 
-  release:image-platform:
-    desc: >-
-      Build one platform of the image of the program on this runner, push it by digest with SBOM
-      and provenance and write its digest into dist/digests. Runs only in the workflow publish.
-      Needs RELEASE_TAG and REPO_OWNER
-    vars:
-      PLATFORM: '{{.PLATFORM | default "linux/amd64"}}'
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-platform release-me {{.PLATFORM}}
-
-  release:image-manifest:
-    desc: >-
-      Join the digests of the image of the program in dist/digests into one index, tag it with the
-      version, check it, sign it and move latest for the newest stable release. A published version
-      without a signature is signed only when it is what these digests give. Runs only in the
-      workflow publish. Needs RELEASE_TAG and REPO_OWNER
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-manifest release-me
-
   release:site-image:
     desc: >-
       Build one site image (docs or landing) for amd64 and arm64 with QEMU. Pushes nothing. Needs
@@ -141,32 +126,6 @@ tasks:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
       - python scripts/publish_sites.py image {{.NAME}}
-
-  release:site-image-platform:
-    desc: >-
-      Build one platform of a site image (docs or landing) on this runner, push it by digest with
-      SBOM and provenance and write its digest into dist/digests. Runs only in the workflow
-      publish. Needs RELEASE_TAG and REPO_OWNER
-    vars:
-      NAME: '{{.NAME | default "landing"}}'
-      PLATFORM: '{{.PLATFORM | default "linux/amd64"}}'
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-platform {{.NAME}} {{.PLATFORM}}
-
-  release:site-image-manifest:
-    desc: >-
-      Join the digests of a site image (docs or landing) in dist/digests into one index, tag it
-      with the version, check it and sign it. A published version without a signature is signed
-      only when it is what these digests give. Runs only in the workflow publish. Needs
-      RELEASE_TAG and REPO_OWNER
-    vars:
-      NAME: '{{.NAME | default "landing"}}'
-    env:
-      PYTHONDONTWRITEBYTECODE: "1"
-    cmds:
-      - python scripts/publish_sites.py image-manifest {{.NAME}}
 
   release:chart:
     desc: >-
