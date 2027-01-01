@@ -505,9 +505,10 @@ tasks:
       - python scripts/check_image_run.py release-me:check {{.ENGINE}}
 
   check:landing-build:
-    desc: The landing page builds as static files
+    desc: The landing page builds as static files with valid legal pages
     cmds:
       - task: build:landing
+      - pnpm --filter @release-me/landing exec ui-site-check .output/public
 
   check:landing-i18n:
     desc: Both languages of the landing page have the same keys, no key is unused and no template holds fixed text

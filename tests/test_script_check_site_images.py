@@ -173,56 +173,18 @@ class LegalPages(unittest.TestCase):
         self.assertEqual(len(findings), 2)
         self.assertIn("https://example.com/imprint", findings[0])
 
-    # The parts of an imprint as static-server serves them.
-    operator = "<section><p>Erika Beispiel</p></section>"
-    contact = (
-        '<section><h2>Kontakt</h2><p>E-Mail: <a class="underline" '
-        'href="mailto:erika@example.com">erika@example.com</a></p></section>'
-    )
-    register = "<section><h2>Registereintrag</h2><p>HRB 0000</p></section>"
-
-    @staticmethod
-    def note(language: str) -> str:
-        return (
-            f'<div lang="{language}"><section id="consumer-dispute-resolution" '
-            'class="flex"><h2>Note</h2>'
-            f"<p>{image_check.IMPRINT_TERMS[language]}</p></section></div>"
+    def test_an_imprint_with_the_configured_operator_has_no_finding(self) -> None:
+        body = (
+            "<section><p>Erika Beispiel</p>"
+            '<a href="mailto:erika@example.com">erika@example.com</a></section>'
         )
-
-    def test_an_imprint_with_the_operator_and_the_note_has_no_finding(self) -> None:
-        for language in image_check.IMPRINT_TERMS:
-            with self.subTest(language=language):
-                body = self.operator + self.contact + self.note(language)
-                self.assertEqual(image_check.imprint_findings(language, 200, body), [])
+        self.assertEqual(image_check.imprint_findings("de-DE", 200, body), [])
 
     def test_an_imprint_without_the_operator_is_found(self) -> None:
         findings = image_check.imprint_findings(
             "de-DE", 404, "https://__ss_x__.invalid"
         )
         self.assertEqual(len(findings), 4)
-
-    def test_a_note_that_is_missing_or_misplaced_is_found(self) -> None:
-        start = self.operator + self.contact
-        for case, body in (
-            ("missing", start),
-            ("below another section", start + self.register + self.note("en-US")),
-            ("above the contact data", self.note("en-US") + start),
-            ("in the other language", start + self.note("de-DE")),
-        ):
-            with self.subTest(case=case):
-                findings = image_check.imprint_findings("en-US", 200, body)
-                self.assertEqual(len(findings), 1)
-                self.assertIn("/en-US/imprint has no note", findings[0])
-
-    def test_a_note_without_its_term_is_found(self) -> None:
-        for language, term in image_check.IMPRINT_TERMS.items():
-            with self.subTest(language=language):
-                note = self.note(language).replace(term, "")
-                body = self.operator + self.contact + note
-                self.assertEqual(
-                    image_check.imprint_findings(language, 200, body),
-                    [f'landing: /{language}/imprint does not contain "{term}"'],
-                )
 
     def test_both_images_get_the_legal_addresses_and_only_the_landing_an_operator(
         self,
