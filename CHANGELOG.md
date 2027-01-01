@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.10.2](https://github.com/ostendorf-cloud/release-me/compare/v0.10.1...v0.10.2) (2027-01-01)
+
+### Bug Fixes
+
+- **landing:** show the note on consumer dispute resolution ([#326](https://github.com/ostendorf-cloud/release-me/pull/326))
+- preserve release previews and update compact JSON manifests ([#323](https://github.com/ostendorf-cloud/release-me/pull/323))
+- use Release Me branding and lead with Homebrew ([#313](https://github.com/ostendorf-cloud/release-me/pull/313))
+
 ## [v0.10.1](https://github.com/ostendorf-cloud/release-me/compare/v0.10.0...v0.10.1) (2026-12-26)
 
 ### Bug Fixes
