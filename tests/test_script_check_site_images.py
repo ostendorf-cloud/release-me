@@ -185,11 +185,12 @@ class LegalPages(unittest.TestCase):
     def note(language: str) -> str:
         return (
             f'<div lang="{language}"><section id="consumer-dispute-resolution" '
-            'class="flex"><h2>Note</h2></section></div>'
+            'class="flex"><h2>Note</h2>'
+            f"<p>{image_check.IMPRINT_TERMS[language]}</p></section></div>"
         )
 
     def test_an_imprint_with_the_operator_and_the_note_has_no_finding(self) -> None:
-        for language in image_check.IMPRINT_LANGUAGES:
+        for language in image_check.IMPRINT_TERMS:
             with self.subTest(language=language):
                 body = self.operator + self.contact + self.note(language)
                 self.assertEqual(image_check.imprint_findings(language, 200, body), [])
@@ -212,6 +213,16 @@ class LegalPages(unittest.TestCase):
                 findings = image_check.imprint_findings("en-US", 200, body)
                 self.assertEqual(len(findings), 1)
                 self.assertIn("/en-US/imprint has no note", findings[0])
+
+    def test_a_note_without_its_term_is_found(self) -> None:
+        for language, term in image_check.IMPRINT_TERMS.items():
+            with self.subTest(language=language):
+                note = self.note(language).replace(term, "")
+                body = self.operator + self.contact + note
+                self.assertEqual(
+                    image_check.imprint_findings(language, 200, body),
+                    [f'landing: /{language}/imprint does not contain "{term}"'],
+                )
 
     def test_both_images_get_the_legal_addresses_and_only_the_landing_an_operator(
         self,

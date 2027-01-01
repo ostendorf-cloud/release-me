@@ -58,7 +58,11 @@ EXAMPLE_ENV: Mapping[str, Mapping[str, str]] = {
         **OPERATOR_ENV,
     },
 }
-IMPRINT_LANGUAGES = ("de-DE", "en-US")
+# A term that the note on consumer dispute resolution holds, for each language of the imprint.
+IMPRINT_TERMS: Mapping[str, str] = {
+    "de-DE": "Streitbeilegungsverfahren",
+    "en-US": "dispute resolution proceedings",
+}
 REQUIRED_LABELS = (
     "org.opencontainers.image.title",
     "org.opencontainers.image.source",
@@ -266,8 +270,8 @@ def imprint_findings(language: str, status: int, body: str) -> list[str]:
         findings.append(f"{page} does not name {name}")
     if "__ss_" in body:
         findings.append(f"{page} still has a placeholder")
-    # The UI library owns the text. The mail address ends the contact data, and the note is the
-    # next section, in the language of the page.
+    # The UI library owns the text, so one term stands for it here. The mail address ends the
+    # contact data, and the note is the next section, in the language of the page.
     note = re.compile(
         rf'href="mailto:{re.escape(email)}"[^>]*>[^<]*</a>\s*</p>\s*</section>\s*'
         rf'<div lang="{re.escape(language)}">\s*<section id="consumer-dispute-resolution"'
@@ -276,6 +280,8 @@ def imprint_findings(language: str, status: int, body: str) -> list[str]:
         findings.append(
             f"{page} has no note on consumer dispute resolution below the contact data"
         )
+    elif IMPRINT_TERMS[language] not in body:
+        findings.append(f'{page} does not contain "{IMPRINT_TERMS[language]}"')
     return findings
 
 
@@ -301,7 +307,7 @@ def check_published(engine: str, name: str, container: str) -> list[str]:
     # The documentation is asked for one of its pages, which has the same footer as its start.
     findings += legal_link_findings(name, body)
     if name == "landing":
-        for language in IMPRINT_LANGUAGES:
+        for language in IMPRINT_TERMS:
             status, _, imprint = fetch(f"{base}/{language}/imprint")
             findings += imprint_findings(language, status, imprint)
     findings += asset_findings(name, body, PREFIXES[name], base)
