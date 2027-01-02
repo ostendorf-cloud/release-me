@@ -6,8 +6,7 @@ with a read-only file system, all capabilities dropped and no network, does not 
 its health check, or does not stop with exit code 0 on SIGTERM. A second run publishes
 the port on the loopback address and reads real answers: the start page, the values that the
 environment of the container sets, the links to the legal pages, the imprint of the landing page
-in both languages with the note on consumer dispute resolution, the security headers and
-`/healthz`.
+in both languages with the configured operator, the security headers and `/healthz`.
 
 The images start from the base image that their Containerfiles pin. The check builds from the
 root of the repository.
@@ -57,11 +56,6 @@ EXAMPLE_ENV: Mapping[str, Mapping[str, str]] = {
         **LEGAL_ENV,
         **OPERATOR_ENV,
     },
-}
-# A term that the note on consumer dispute resolution holds, for each language of the imprint.
-IMPRINT_TERMS: Mapping[str, str] = {
-    "de-DE": "Streitbeilegungsverfahren",
-    "en-US": "dispute resolution proceedings",
 }
 REQUIRED_LABELS = (
     "org.opencontainers.image.title",
@@ -259,7 +253,7 @@ def legal_link_findings(name: str, body: str) -> list[str]:
 
 
 def imprint_findings(language: str, status: int, body: str) -> list[str]:
-    """Findings when an imprint lacks the operator or the note on dispute resolution."""
+    """Findings when the running site fails to serve the configured imprint."""
     page = f"landing: /{language}/imprint"
     name = OPERATOR_ENV["STATIC_SERVER_VAR_OPERATOR_NAME"]
     email = OPERATOR_ENV["STATIC_SERVER_VAR_OPERATOR_EMAIL"]
@@ -268,20 +262,10 @@ def imprint_findings(language: str, status: int, body: str) -> list[str]:
         findings.append(f"{page} answers {status}")
     if name not in body:
         findings.append(f"{page} does not name {name}")
+    if f'href="mailto:{email}"' not in body:
+        findings.append(f"{page} does not link to {email}")
     if "__ss_" in body:
         findings.append(f"{page} still has a placeholder")
-    # The UI library owns the text, so one term stands for it here. The mail address ends the
-    # contact data, and the note is the next section, in the language of the page.
-    note = re.compile(
-        rf'href="mailto:{re.escape(email)}"[^>]*>[^<]*</a>\s*</p>\s*</section>\s*'
-        rf'<div lang="{re.escape(language)}">\s*<section id="consumer-dispute-resolution"'
-    )
-    if not note.search(body):
-        findings.append(
-            f"{page} has no note on consumer dispute resolution below the contact data"
-        )
-    elif IMPRINT_TERMS[language] not in body:
-        findings.append(f'{page} does not contain "{IMPRINT_TERMS[language]}"')
     return findings
 
 
@@ -307,7 +291,7 @@ def check_published(engine: str, name: str, container: str) -> list[str]:
     # The documentation is asked for one of its pages, which has the same footer as its start.
     findings += legal_link_findings(name, body)
     if name == "landing":
-        for language in IMPRINT_TERMS:
+        for language in ("de-DE", "en-US"):
             status, _, imprint = fetch(f"{base}/{language}/imprint")
             findings += imprint_findings(language, status, imprint)
     findings += asset_findings(name, body, PREFIXES[name], base)

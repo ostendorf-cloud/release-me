@@ -11,17 +11,22 @@ minimumReleaseAgeExclude:
   - '@vue/language-core@3.4.3'
   - pinia@4.1.1
   - vue-tsc@3.4.3
-  - '@ostendorf-cloud/ui@0.20.0'
+  - '@ostendorf-cloud/ui@0.21.0'
 # No release of the direct dependencies fixes these advisories yet. Remove each entry when the
 # dependency chain ships the fixed version.
 # tar comes from nitropack through @vercel/nft and @mapbox/node-pre-gyp (25 advisories, fixed in 8.0.2).
 # minimatch comes from archiver through readdir-glob (GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249).
 # zod comes from @nuxt/content 3.17.0, the latest release, which asks for ^3.25.76 (GHSA-mrhx-c7xc-m3w5,
 # fixed in 4.6.6).
+# node-html-parser comes from @ostendorf-cloud/ui 0.21.0. Version 7 brings domutils 3.2.2 (GHSA-42h4-gpjh-8xhf,
+# GHSA-67qx-9g9r-35qr, GHSA-5pwf-qwq7-cwxj, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w,
+# fixed in 4.1.0) and css-what 6.2.2 (GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff, fixed
+# in 8.1.0). Remove the entry when ui ships the fix.
 overrides:
   zod@<4: ^4.6.6
   tar@<8: ^8.0.2
   minimatch@>=10 <11: ^11.0.8
+  node-html-parser@<9: 9.0.23
 allowBuilds:
   esbuild: true
   # The postinstall of vue-demi picks the Vue build. The duxt layer pulls it in through @vueuse/core,
