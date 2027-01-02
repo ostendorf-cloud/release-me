@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.10.3](https://github.com/ostendorf-cloud/release-me/compare/v0.10.2...v0.10.3) (2027-01-02)
+
+### Bug Fixes
+
+- **deps:** use ui 0.21.0 with the Cloudflare privacy text ([#327](https://github.com/ostendorf-cloud/release-me/pull/327))
+
 ## [v0.10.2](https://github.com/ostendorf-cloud/release-me/compare/v0.10.1...v0.10.2) (2027-01-01)
 
 ### Bug Fixes
