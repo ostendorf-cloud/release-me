@@ -4,8 +4,8 @@ name: release-me
 description: The landing page and the documentation of Release Me, served by static-server.
 type: application
 # The release sets version and appVersion to the release version.
-version: 0.10.2
-appVersion: "0.10.2"
+version: 0.10.3
+appVersion: "0.10.3"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/ostendorf-cloud/release-me
 sources:
